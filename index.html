@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Conversor de Folhas — Recesso Forense</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -94,7 +94,7 @@
           <button id="btnLimpar" class="btn">Limpar lista</button>
         </div>
         <div class="info"><svg class="ico"><use href="#i-info"/></svg><span id="resumo"></span></div>
-        <div class="tablewrap"><table>
+        <div class="tablewrap"><table class="stack">
           <thead><tr><th class="chk"><input type="checkbox" id="selTodos" title="Marcar todos"></th><th>Matrícula</th><th>Servidor(a)</th><th>Unidade</th><th>Período</th><th class="num">Dias</th><th class="num">Horas</th><th>Situação</th><th class="act"></th></tr></thead>
           <tbody id="lista"></tbody>
         </table></div>
@@ -134,7 +134,7 @@
           <div class="spacer"></div>
           <button id="btnCsv" class="btn">Totais (CSV)</button>
         </div>
-        <div class="tablewrap"><table>
+        <div class="tablewrap"><table class="stack">
           <thead><tr><th class="chk"><input type="checkbox" id="hSelTodos" title="Marcar todos"></th><th>Matrícula</th><th>Servidor(a)</th><th>Unidade</th><th class="ctr">Fichas</th><th class="ctr">Horas</th><th class="ctr">Enviado em</th><th class="ctr">Ações</th></tr></thead>
           <tbody id="srvLista"></tbody>
         </table></div>

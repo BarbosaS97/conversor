@@ -124,13 +124,13 @@
     $('#lista').innerHTML = items.map((i) => `
       <tr>
         <td class="chk"><input type="checkbox" data-sel="${i.id}" ${i.sel ? 'checked' : ''}></td>
-        <td>${esc(i.d.matricula)}</td>
-        <td><a href="#" data-det="${i.id}">${esc(i.d.nome || i.d.arquivo)}</a></td>
-        <td>${esc(i.d.unidade)}</td>
-        <td>${i.d.periodo_inicio ? periodo(i.d.periodo_inicio, i.d.periodo_fim) : ''}</td>
-        <td class="num">${i.d.dias.length}</td>
-        <td class="num">${i.d.total_min != null ? hm(i.d.total_min) : ''}</td>
-        <td>${situacao(i)}</td>
+        <td data-l="Matrícula">${esc(i.d.matricula)}</td>
+        <td class="nome"><a href="#" data-det="${i.id}">${esc(i.d.nome || i.d.arquivo)}</a></td>
+        <td data-l="Unidade">${esc(i.d.unidade)}</td>
+        <td data-l="Período">${i.d.periodo_inicio ? periodo(i.d.periodo_inicio, i.d.periodo_fim) : ''}</td>
+        <td class="num" data-l="Dias">${i.d.dias.length}</td>
+        <td class="num" data-l="Horas">${i.d.total_min != null ? hm(i.d.total_min) : ''}</td>
+        <td data-l="Situação">${situacao(i)}</td>
         <td class="act"><button class="btn sm danger" data-rem="${i.id}">Remover</button></td>
       </tr>${i.aberto ? detalhe(i) : ''}`).join('');
     const tot = items.reduce((a, i) => a + (i.d.total_min || 0), 0);
@@ -254,11 +254,11 @@
 
     $('#srvLista').innerHTML = vis.map((s) => `<tr>
       <td class="chk"><input type="checkbox" data-ssel="${s.id}" ${histSel.has(s.id) ? 'checked' : ''}></td>
-      <td>${esc(s.matricula)}</td>
-      <td><a href="#" data-view="${s.id}">${esc(s.nome)}</a></td>
-      <td>${esc(s.unidade)}</td><td class="ctr">${s.folhas.length}</td><td class="ctr">${hm(s.total)}</td>
-      <td class="ctr small">${br(diaEnvio({ criado_em: s.envio }))}</td>
-      <td class="ctr"><div class="acoes"><button class="btn sm view" data-view="${s.id}"><svg class="ico"><use href="#i-eye"/></svg>Exibir servidor</button>
+      <td data-l="Matrícula">${esc(s.matricula)}</td>
+      <td class="nome"><a href="#" data-view="${s.id}">${esc(s.nome)}</a></td>
+      <td data-l="Unidade">${esc(s.unidade)}</td><td class="ctr" data-l="Fichas">${s.folhas.length}</td><td class="ctr" data-l="Horas">${hm(s.total)}</td>
+      <td class="ctr small" data-l="Enviado em">${br(diaEnvio({ criado_em: s.envio }))}</td>
+      <td class="ctr act"><div class="acoes"><button class="btn sm view" data-view="${s.id}"><svg class="ico"><use href="#i-eye"/></svg>Exibir servidor</button>
         <button class="btn sm danger icon-only" data-excl="${s.id}" title="Excluir ${s.folhas.length} ficha(s) deste servidor${aba === 'todas' && !$('#fMes').value && !$('#fEnvio').value ? '' : ' (conforme o filtro atual)'}"><svg class="ico"><use href="#i-trash"/></svg></button></div></td></tr>`).join('')
       || `<tr><td colspan="8" class="vazio">${aba === 'novas' ? 'Nenhuma ficha nova. Tudo já foi exportado.' : 'Nenhuma ficha para este filtro.'}</td></tr>`;
 

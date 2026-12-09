@@ -206,3 +206,66 @@ input.mat{text-transform:uppercase}
 .btn.primary.salvar:hover{box-shadow:0 6px 18px rgba(30,86,200,.45)}
 .btn.primary.salvar.loading{opacity:1;cursor:progress}
 .btn.primary.salvar:disabled:not(.loading){opacity:.6;box-shadow:none}
+
+/* ===================== RESPONSIVIDADE ===================== */
+.topbar{padding-left:max(40px,env(safe-area-inset-left));padding-right:max(40px,env(safe-area-inset-right))}
+.seg{overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}.seg button{white-space:nowrap}
+
+@media(max-width:1000px){
+  .hero{padding:24px 28px}.hero-sep{margin:0 28px 0 12px}.hero-art{width:220px}
+}
+
+/* tablet / celular grande */
+@media(max-width:860px){
+  .topbar{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  .card>.filters,.card>.info,.sessao,.seg,.pager{padding-left:16px;padding-right:16px}
+  .tablewrap{margin-left:16px;margin-right:16px}
+  .filters{gap:12px}
+  .filters .spacer{display:none}
+  .filters>.btn{flex:1 1 auto;justify-content:center}
+  .field{flex:1 1 100%}
+  .modal{padding:24px 18px 20px}
+  .m-actions{flex-wrap:wrap}.m-actions .spacer{display:none}.m-actions .btn{flex:1 1 auto;justify-content:center}
+  .gate{margin:16px auto;padding:26px 20px 22px}
+  .hero-body h2{font-size:22px}
+}
+
+/* celular: tabelas viram cartões */
+@media(max-width:720px){
+  table.stack,table.stack>tbody{display:block}
+  table.stack>thead{display:none}
+  .tablewrap{overflow:visible;margin-top:12px}
+  table.stack>tbody>tr{display:block;position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px 10px;margin-bottom:12px;box-shadow:0 1px 3px rgba(20,40,90,.05)}
+  table.stack>tbody>tr:hover>td{background:transparent}
+  table.stack>tbody>tr>td{display:flex;justify-content:space-between;align-items:center;gap:14px;border:0;padding:5px 0;text-align:right;width:auto}
+  table.stack>tbody>tr>td[data-l]::before{content:attr(data-l);flex:none;font-weight:600;font-size:12.5px;color:var(--muted);text-align:left}
+  table.stack>tbody>tr>td.chk{position:absolute;right:12px;top:12px;width:auto;padding:0}
+  table.stack>tbody>tr>td.nome{justify-content:flex-start;text-align:left;font-size:15px;font-weight:600;padding:0 36px 6px 0}
+  table.stack>tbody>tr>td.act{justify-content:flex-end;padding-top:8px;margin-top:4px;border-top:1px solid var(--line)}
+  table.stack>tbody>tr>td.vazio{display:block;text-align:center;border:0}
+  table.stack>tbody>tr.det{margin:-8px 0 12px;padding:0;background:#f9fbfe}
+  table.stack>tbody>tr.det>td{display:block;overflow-x:auto;padding:8px 12px 12px}
+  .acoes{width:100%}.acoes .btn.view{flex:1;justify-content:center}
+  .pager{flex-direction:column;gap:12px;align-items:center;text-align:center}
+  .modal .tablewrap{overflow-x:auto;margin-left:0;margin-right:0}
+  .m-stats{gap:8px}.stat{padding:10px 14px}
+}
+
+/* celular pequeno */
+@media(max-width:480px){
+  body{font-size:14px}
+  .topbar{height:58px;gap:6px}.ico.logo{width:30px;height:30px}
+  .tab{padding:9px 12px;gap:7px}
+  .user{padding-left:12px}.ico.lg{width:26px;height:26px}
+  main{padding:12px 10px 40px}
+  .hero{padding:20px 16px}.hero-art{width:170px}
+  .hero-body h2{font-size:20px}.btn.lg{padding:12px 20px;font-size:15px}
+  .seg{padding-top:14px}.seg button{padding:8px 12px 10px}
+  .sessao{padding-top:10px;padding-bottom:10px}.sessao-tempo{flex:1 1 100%;order:3}
+  .overlay{padding:3vh 10px}
+  .modal:has(.adm-gate),.modal:has(#sForm){margin-top:4vh}
+  .toast{bottom:max(16px,env(safe-area-inset-bottom));width:calc(100% - 24px);justify-content:center;text-align:center}
+  #pagBtns{flex-wrap:wrap;justify-content:center}
+  /* 16px nos campos evita o zoom automático do iPhone */
+  select,input[type=text],input[type=password]{font-size:16px}
+}
