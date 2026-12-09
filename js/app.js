@@ -398,12 +398,17 @@
     const s = folhas[0].rf_servidores;
     const total = folhas.reduce((a, f) => a + f.total_minutos, 0);
     const dias = folhas.reduce((a, f) => a + (f.rf_folha_dias[0]?.count ?? 0), 0);
+    const diaSemana = (iso) => { const t = new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1).replace(/-feira$/, ''); };
+    const tipoDia = (x) => /FERIAD/i.test(x.rotulo || '') ? '<span class="badge b-new">Feriado</span>'
+      : new Date(x.dia + 'T12:00:00').getDay() === 6 ? '<span class="badge b-info">Sábado</span>'
+      : new Date(x.dia + 'T12:00:00').getDay() === 0 ? '<span class="badge b-warn">Domingo</span>' : '';
+    const pares = (b) => { const o = []; for (let i = 0; i < (b || []).length; i += 2) o.push(`<span class="par">${esc(b[i])}<i>→</i>${b[i + 1] ? esc(b[i + 1]) : '<em>?</em>'}</span>`); return o.join(''); };
     const diasHtml = (fid) => {
       const d = diasCache.get(fid);
-      if (!d) return '<tr class="det"><td colspan="7" class="muted">Carregando...</td></tr>';
-      return `<tr class="det"><td colspan="7"><table><thead><tr><th>Data</th><th>Dia</th><th>Batidas</th><th class="num">Horas</th></tr></thead><tbody>
-        ${d.map((x) => `<tr><td>${br(x.dia)}</td><td>${esc(x.rotulo)}</td><td>${(x.batidas || []).join(' · ')}</td><td class="num">${hm(x.minutos)}</td></tr>`).join('')}
-        </tbody></table></td></tr>`;
+      if (!d) return '<div class="f-dias muted">Carregando dias...</div>';
+      return `<div class="f-dias"><table class="dias"><thead><tr><th>Data</th><th>Dia</th><th>Tipo</th><th>Batidas</th><th class="num">Horas</th></tr></thead><tbody>
+        ${d.map((x) => `<tr><td class="dt">${br(x.dia)}</td><td>${diaSemana(x.dia)}</td><td>${tipoDia(x)}</td><td>${pares(x.batidas)}</td><td class="num"><b>${hm(x.minutos)}</b></td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="4">Total de ${d.length} dia(s)</td><td class="num">${hm(d.reduce((a, x) => a + x.minutos, 0))}</td></tr></tfoot></table></div>`;
     };
     $('#mCorpo').innerHTML = `
       <div class="m-head"><h2>${esc(s.nome)}</h2><p>${esc(s.matricula)} · ${esc(s.unidade)}</p></div>
@@ -417,19 +422,24 @@
         <div class="spacer"></div>
         <button class="btn danger" data-delsrv="${s.id}"><svg class="ico"><use href="#i-trash"/></svg>Excluir servidor</button>
       </div>
-      <div class="tablewrap"><table>
-        <thead><tr><th>Período</th><th class="num">Dias</th><th class="num">Horas</th><th>Arquivo</th><th>Enviada em</th><th>Status</th><th class="ctr">Ações</th></tr></thead><tbody>
-        ${folhas.map((f) => `<tr>
-          <td><a href="#" data-tfolha="${f.id}">${abertaFolha.has(f.id) ? '▾' : '▸'} ${periodo(f.periodo_inicio, f.periodo_fim)}</a></td>
-          <td class="num">${f.rf_folha_dias[0]?.count ?? 0}</td><td class="num">${hm(f.total_minutos)}</td>
-          <td class="small">${esc(f.arquivo_nome)}</td><td class="small">${new Date(f.criado_em).toLocaleDateString('pt-BR')}</td>
-          <td>${f.exportada_em ? `<span class="badge b-ok">Exportada ${new Date(f.exportada_em).toLocaleDateString('pt-BR')}</span>` : '<span class="badge b-new">Nova</span>'}</td>
-          <td class="ctr" style="white-space:nowrap">
-            <button class="btn sm" data-tog="${f.id}" title="${f.exportada_em ? 'Voltar para Novas' : 'Marcar como exportada'}">${f.exportada_em ? 'Marcar nova' : 'Marcar exportada'}</button>
-            <button class="btn sm" data-ftxt="${f.id}" title="Exportar TXT desta ficha"><svg class="ico"><use href="#i-download"/></svg>TXT</button>
-            <button class="btn sm danger" data-del="${f.id}" title="Excluir ficha"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>
-          ${abertaFolha.has(f.id) ? diasHtml(f.id) : ''}`).join('')}
-        </tbody></table></div>`;
+      <div class="fichas">
+        ${folhas.map((f) => { const aberta = abertaFolha.has(f.id), n = f.rf_folha_dias[0]?.count ?? 0; return `
+        <article class="ficha ${aberta ? 'aberta' : ''}">
+          <div class="f-topo">
+            <button class="f-toggle" data-tfolha="${f.id}" aria-expanded="${aberta}" title="${aberta ? 'Recolher dias' : 'Ver dias'}"><svg class="ico"><use href="#i-chev-r"/></svg></button>
+            <div class="f-per" data-tfolha="${f.id}"><b>${periodo(f.periodo_inicio, f.periodo_fim)}</b>
+              <span>Enviada em ${new Date(f.criado_em).toLocaleDateString('pt-BR')} · ${esc(f.arquivo_nome)}</span></div>
+            <div class="f-num"><span><b>${n}</b>dias</span><span><b>${hm(f.total_minutos)}</b>horas</span></div>
+            ${f.exportada_em ? `<span class="badge b-ok">Exportada ${new Date(f.exportada_em).toLocaleDateString('pt-BR')}</span>` : '<span class="badge b-new">Nova</span>'}
+            <div class="acoes">
+              <button class="btn sm" data-tog="${f.id}" title="${f.exportada_em ? 'Voltar para Novas' : 'Marcar como exportada'}">${f.exportada_em ? 'Marcar nova' : 'Marcar exportada'}</button>
+              <button class="btn sm" data-ftxt="${f.id}" title="Exportar TXT desta ficha"><svg class="ico"><use href="#i-download"/></svg>TXT</button>
+              <button class="btn sm danger icon-only" data-del="${f.id}" title="Excluir ficha"><svg class="ico"><use href="#i-trash"/></svg></button>
+            </div>
+          </div>
+          ${aberta ? diasHtml(f.id) : ''}
+        </article>`; }).join('')}
+      </div>`;
   }
 
   async function carregarDias(fid) {
