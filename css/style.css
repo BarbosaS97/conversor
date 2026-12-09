@@ -329,5 +329,5 @@ body::before{content:"";position:fixed;inset:auto 0 0 0;height:340px;pointer-eve
 @media(max-width:860px){.topbtn span{display:none}.topbtn{padding:8px 10px}}
 @media(max-width:480px){.ext-passos li{grid-template-columns:1fr}.ext-passos .n{width:28px;height:28px}.ext-acoes .btn{flex:1 1 100%;justify-content:center}}
 .ext-serve{margin:16px 0 4px;padding:13px 16px;background:#f4f7fc;border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:10px}
-.ext-serve b:first-child{display:block;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--pri);margin-bottom:4px}
+.ext-serve>b{display:block;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--pri);margin-bottom:4px}
 .ext-serve p{margin:4px 0 0;color:#33425f;font-size:13.5px;line-height:1.5}
