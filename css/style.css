@@ -307,3 +307,27 @@ body::before{content:"";position:fixed;inset:auto 0 0 0;height:340px;pointer-eve
   -webkit-mask-image:linear-gradient(to top,#000 20%,transparent);mask-image:linear-gradient(to top,#000 20%,transparent)}
 @media(max-width:720px){.passos-home{gap:22px}.passos-home li,.passos-home li:nth-child(n){margin-left:0;max-width:100%}.p-ico{display:none}.passos-home{gap:20px}}
 @media(max-width:480px){.passos-home li{padding:9px 12px 9px 9px;column-gap:12px}.passos-home .n{width:34px;height:34px;font-size:17px}}
+
+/* ===== botão Extensão no topo + janela de instalação ===== */
+.topbtn{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#e8efff;font:inherit;font-weight:500;
+  padding:7px 14px;border-radius:999px;cursor:pointer;position:relative;z-index:1;transition:background .15s,border-color .15s}
+.topbtn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.5);color:#fff}
+.topbtn .ico{width:18px;height:18px}
+.topbar .user{margin-left:-6px}
+.ext-modal{width:min(640px,100%)}
+.ext-passos{list-style:none;margin:20px 0 6px;padding:0;display:grid;gap:18px}
+.ext-passos li{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start}
+.ext-passos .n{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-weight:800;color:#fff;
+  background:linear-gradient(180deg,#2a62cf,#143a7c);box-shadow:0 3px 0 #0a2150,inset 0 1px 0 rgba(255,255,255,.3)}
+.ext-passos b{display:block;font-size:15px;color:#0b1b45}
+.ext-passos p{margin:4px 0 8px;color:#3d4d6b;font-size:13.5px}
+.ext-passos code,.ext-modal code{background:#eef2fa;border:1px solid #dbe3f2;border-radius:6px;padding:1px 6px;font-size:12.5px;color:#14213d}
+.ext-acoes{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ext-acoes a.btn{text-decoration:none}
+.ext-status{min-height:0;margin:8px 0 0;font-size:13.5px;color:var(--muted)}.ext-status:empty{margin:0}
+.ext-status.ok{color:var(--ok);font-weight:600}.ext-status.err{color:var(--err)}
+@media(max-width:860px){.topbtn span{display:none}.topbtn{padding:8px 10px}}
+@media(max-width:480px){.ext-passos li{grid-template-columns:1fr}.ext-passos .n{width:28px;height:28px}.ext-acoes .btn{flex:1 1 100%;justify-content:center}}
+.ext-serve{margin:16px 0 4px;padding:13px 16px;background:#f4f7fc;border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:10px}
+.ext-serve b:first-child{display:block;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--pri);margin-bottom:4px}
+.ext-serve p{margin:4px 0 0;color:#33425f;font-size:13.5px;line-height:1.5}

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Abas para PDF</title>
+<style>
+*{box-sizing:border-box}body{margin:0;width:340px;font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:#14213d}
+header{background:linear-gradient(100deg,#0e2a5e,#16408c);color:#fff;padding:14px 16px;display:flex;gap:10px;align-items:center}
+header img{width:30px;height:30px;border-radius:7px}header b{font-size:15px}header span{display:block;font-size:12px;opacity:.8}
+main{padding:14px 16px 16px}
+.info{background:#f4f7fc;border:1px solid #e3e8f1;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.info b{font-size:20px;display:block}.info small{color:#5c6b86}
+label{display:flex;gap:8px;align-items:center;margin:8px 0;cursor:pointer;font-size:13.5px}
+button{width:100%;border:0;border-radius:10px;padding:12px;font-size:15px;font-weight:600;cursor:pointer;background:#1f56c4;color:#fff;margin-top:8px}
+button:hover{background:#1847a6}button:disabled{opacity:.5;cursor:not-allowed}
+button.sec{background:#fff;color:#c0392b;border:1px solid #f0c9c9}
+.barra{height:8px;background:#e3e8f1;border-radius:8px;overflow:hidden;margin:10px 0 6px}.barra i{display:block;height:100%;width:0;background:#1f56c4;transition:width .25s}
+.atual{font-size:12.5px;color:#5c6b86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ok{color:#1f8f4e;font-weight:600}.err{color:#c0392b;font-size:12.5px;margin-top:8px;max-height:110px;overflow:auto}
+.hidden{display:none}
+</style></head><body>
+<header><img src="icons/icon-192.png" alt=""><div><b>Abas para PDF</b><span>Aba atual e as da direita</span></div></header>
+<main>
+  <div id="vInicio">
+    <div class="info"><b id="qtd">–</b><small id="qtdTxt">abas serão salvas em PDF (esta e as da direita)</small></div>
+    <label><input type="checkbox" id="fechar"> Fechar cada aba depois de salvar</label>
+    <button id="iniciar">Iniciar</button>
+  </div>
+  <div id="vAndamento" class="hidden">
+    <div id="prog"><b id="pTxt"></b></div>
+    <div class="barra"><i id="pBar"></i></div>
+    <div class="atual" id="pAtual"></div>
+    <button class="sec" id="parar">Parar</button>
+    <div id="pFim" class="hidden"></div>
+  </div>
+  <div class="err hidden" id="erros"></div>
+</main>
+<script src="popup.js"></script></body></html>
