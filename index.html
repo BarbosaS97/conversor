@@ -41,7 +41,6 @@
     <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></g></symbol>
-    <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 1 1 4 0V6h3.5A1.5 1.5 0 0 1 19 7.5V11h-1.5a2 2 0 1 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 1 0-4 0V20H6.5A1.5 1.5 0 0 1 5 18.5V15h1.5a2 2 0 1 0 0-4H5V7.5A1.5 1.5 0 0 1 6.5 6H10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></g></symbol>
   </defs>
 </svg>
@@ -54,7 +53,6 @@
       <button data-tab="servidores" class="tab"><svg class="ico"><use href="#i-clock"/></svg>Servidores</button>
     </nav>
     <div class="spacer"></div>
-    <button class="topbtn" id="btnExtensao" title="Extensão do navegador: salva todas as abas em PDF"><svg class="ico"><use href="#i-puzzle"/></svg><span>Extensão</span></button>
     <button class="user" id="btnEngrenagem" title="Autorizações (administrador)"><svg class="ico lg"><use href="#i-gear"/></svg><i class="dot" id="status"></i></button>
   </header>
 
@@ -169,48 +167,6 @@
     <div class="modal card" role="dialog" aria-modal="true">
       <button class="close" id="mFechar" title="Fechar"><svg class="ico"><use href="#i-x"/></svg></button>
       <div id="mCorpo"></div>
-    </div>
-  </div>
-
-  <!-- Extensão do navegador -->
-  <div id="modalExt" class="overlay hidden">
-    <div class="modal card ext-modal" role="dialog" aria-modal="true" aria-labelledby="extTitulo">
-      <button class="close" id="extFechar" title="Fechar"><svg class="ico"><use href="#i-x"/></svg></button>
-      <div class="m-head"><h2 id="extTitulo">Extensão “Abas para PDF”</h2>
-        <p>Instale uma vez, em 3 passos.</p></div>
-      <div class="ext-serve">
-        <b>Para que serve</b>
-        <p>Quando as fichas de frequência estão abertas em várias abas, a extensão <b>salva cada uma em PDF de uma vez só</b>, sem precisar baixar uma por uma. Ela salva a aba atual e todas as que estão à direita dela (nunca as da esquerda), uma por arquivo, na pasta <code>Downloads › Fichas AAAA-MM-DD</code>.</p>
-        <p>Depois é só arrastar esses PDFs para a tela <b>Importar</b> deste sistema.</p>
-      </div>
-      <ol class="ext-passos">
-        <li>
-          <span class="n">1</span>
-          <div><b>Copie a extensão para uma pasta do computador</b>
-            <p>Clique no botão, escolha (ou crie) uma pasta <u>vazia</u>, por exemplo <code>C:\Extensoes\abas-para-pdf</code>, e permita a gravação.</p>
-            <div class="ext-acoes">
-              <button class="btn primary" id="extInstalar"><svg class="ico"><use href="#i-download"/></svg><span>Escolher pasta e copiar arquivos</span></button>
-              <a class="btn" id="extZip" href="abas-para-pdf.zip" download>Baixar .zip</a>
-            </div>
-            <p class="ext-status" id="extStatus" role="status"></p>
-            <p class="muted small" id="extZipNota">Sem suporte ao botão (Firefox/Safari)? Baixe o .zip e <b>extraia</b> antes de usar: o navegador não aceita o arquivo zipado.</p>
-          </div>
-        </li>
-        <li>
-          <span class="n">2</span>
-          <div><b>Abra a página de extensões do navegador</b>
-            <p>Por segurança, nenhum site pode abrir essa página. Copie o endereço, cole na barra de endereços e tecle Enter.</p>
-            <div class="ext-acoes"><button class="btn" id="extCopiar"><svg class="ico"><use href="#i-info"/></svg><span>Copiar endereço</span></button><code id="extEnd">edge://extensions</code></div>
-          </div>
-        </li>
-        <li>
-          <span class="n">3</span>
-          <div><b>Ligue o modo desenvolvedor e carregue a pasta</b>
-            <p>Ative <b>Modo do desenvolvedor</b>, clique em <b>Carregar sem compactação</b> e selecione a mesma pasta do passo 1. Depois fixe o ícone da extensão na barra (quebra-cabeça → alfinete).</p>
-          </div>
-        </li>
-      </ol>
-      <p class="nota">Não apague nem mova a pasta depois de instalar. Para atualizar a extensão, repita o passo 1 na mesma pasta e clique em recarregar na página de extensões.</p>
     </div>
   </div>
 

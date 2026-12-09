@@ -529,7 +529,7 @@
       const lembrada = localStorage.getItem('rf_mat') || '';
       g.innerHTML = `${passos(1)}<h2><svg class="ico"><use href="#i-lock"/></svg>Acesso restrito</h2>
         <p>Informe sua matrícula para acessar a aba Servidores.</p>
-        <label>Matrícula<input type="text" class="mat" id="gMat" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Ex.: DF1400212" value="${esc(gate.matricula || lembrada)}"></label>
+        <label>Matrícula<input type="text" class="mat" id="gMat" autocomplete="username" autocapitalize="characters" spellcheck="false" value="${esc(gate.matricula || lembrada)}"></label>
         <label class="check mini"><input type="checkbox" id="gLembrar" ${lembrada || !localStorage.getItem('rf_mat_off') ? 'checked' : ''}> Lembrar minha matrícula neste computador</label>
         <button class="btn primary" type="submit" data-rot="Continuar">Continuar</button>${msgHtml(msg, tipo)}
         <p class="ajuda">Ainda não tem acesso? Peça ao administrador para autorizar a sua matrícula.</p>`;
@@ -708,7 +708,7 @@
       <div class="m-head"><h2><svg class="ico"><use href="#i-gear"/></svg> Autorizações</h2>
         <p>Só as matrículas listadas aqui acessam a aba Servidores. No primeiro acesso, a pessoa cria a própria senha.</p></div>
       <form id="admAdd" class="adm-form">
-        <label>Matrícula<input type="text" class="mat" id="aMat" placeholder="DF1400212" autocomplete="off" required></label>
+        <label>Matrícula<input type="text" class="mat" id="aMat" autocomplete="off" required></label>
         <label>Nome<input type="text" id="aNome" placeholder="Nome da pessoa" autocomplete="off" required></label>
         <button class="btn primary" type="submit" data-rot="Autorizar">Autorizar</button>
       </form>
@@ -742,48 +742,4 @@
     if (error) toast('Banco não respondeu: ' + error.message + ' (o sql/acesso.sql já foi executado?)');
   });
 
-  // ---------- extensão do navegador (botão no topo) ----------
-  const ARQ_EXT = ['manifest.json', 'background.js', 'popup.html', 'popup.js',
-    'icons/16.png', 'icons/128.png', 'icons/favicon-48.png', 'icons/icon-192.png', 'icons/icon-512.png'];
-  const ehEdge = /Edg\//.test(navigator.userAgent);
-  const endExt = ehEdge ? 'edge://extensions' : 'chrome://extensions';
-  $('#extEnd').textContent = endExt;
-  const temPasta = 'showDirectoryPicker' in window && window.isSecureContext;
-  if (!temPasta) { $('#extInstalar').disabled = true; $('#extInstalar').title = 'Seu navegador não permite gravar em pasta. Use o .zip.'; }
-  else $('#extZipNota').textContent = 'Prefere o arquivo? Baixe o .zip e extraia antes de usar: o navegador não aceita o arquivo zipado.';
-
-  const abrirExt = () => { $('#extStatus').textContent = ''; $('#extStatus').className = 'ext-status'; $('#modalExt').classList.remove('hidden'); document.body.style.overflow = 'hidden'; };
-  const fecharExt = () => { $('#modalExt').classList.add('hidden'); if (!modalId) document.body.style.overflow = ''; };
-  $('#btnExtensao').addEventListener('click', abrirExt);
-  $('#extFechar').addEventListener('click', fecharExt);
-  $('#modalExt').addEventListener('mousedown', (e) => { if (e.target.id === 'modalExt') fecharExt(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharExt(); });
-
-  function extMsg(txt, tipo) { const el = $('#extStatus'); el.className = 'ext-status ' + (tipo || ''); el.textContent = txt; }
-
-  $('#extInstalar').addEventListener('click', async () => {
-    let pasta;
-    try { pasta = await window.showDirectoryPicker({ id: 'abas-pdf', mode: 'readwrite' }); }
-    catch (e) { if (e.name !== 'AbortError') extMsg('Não foi possível abrir essa pasta. Crie uma pasta nova (ex.: C:\\Extensoes\\abas-para-pdf) e escolha-a. Pastas do sistema, como Downloads ou Documentos, são bloqueadas pelo navegador.', 'err'); return; }
-    const btn = $('#extInstalar'); btn.disabled = true;
-    try {
-      let n = 0;
-      for (const arq of ARQ_EXT) {
-        extMsg(`Copiando ${++n} de ${ARQ_EXT.length}...`);
-        const r = await fetch('extensao/' + arq, { cache: 'no-cache' });
-        if (!r.ok) throw new Error(`não achei ${arq} no site`);
-        const partes = arq.split('/'); let dir = pasta;
-        for (const d of partes.slice(0, -1)) dir = await dir.getDirectoryHandle(d, { create: true });
-        const f = await (await dir.getFileHandle(partes.at(-1), { create: true })).createWritable();
-        await f.write(await r.blob()); await f.close();
-      }
-      extMsg(`✓ Pronto! ${ARQ_EXT.length} arquivos copiados para a pasta “${pasta.name}”. Agora siga o passo 2 e, no passo 3, escolha esta mesma pasta.`, 'ok');
-    } catch (e) { extMsg('Erro ao copiar: ' + e.message + '. Tente outra pasta ou use o .zip.', 'err'); }
-    btn.disabled = false;
-  });
-
-  $('#extCopiar').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(endExt); toast(`Copiado: ${endExt}. Cole na barra de endereços.`, 'ok'); }
-    catch { toast(`Digite na barra de endereços: ${endExt}`); }
-  });
 })();
