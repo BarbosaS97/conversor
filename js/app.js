@@ -1,0 +1,734 @@
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hm = Parser.minToHm;
+  const br = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+  // "ANGELO JOSE FALEIRO" -> "Angelo"
+  const primeiroNome = (n) => {
+    const p = String(n || '').trim().split(/\s+/)[0] || '';
+    return p.charAt(0).toLocaleUpperCase('pt-BR') + p.slice(1).toLocaleLowerCase('pt-BR');
+  };
+  const periodo = (a, b) => `${br(a)} a ${br(b)}`;
+
+  const sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
+  let items = [];       // folhas lidas, ainda não (ou já) salvas
+  let hist = [];        // histórico carregado do banco
+  let seq = 0;
+  const histSel = new Set();
+
+  function toast(msg, tipo = '') {
+    const t = $('#toast'); t.textContent = msg; t.className = 'toast ' + tipo;
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), tipo ? 4500 : 3500);
+  }
+
+  // ---------- chamadas ao banco (tudo passa por funções RPC) ----------
+  let token = sessionStorage.getItem('rf_token');
+  async function rpc(nome, args) {
+    const { data, error } = await sb.rpc(nome, args);
+    if (error) {
+      if (/sessao_invalida/.test(error.message)) { semSessao('Sua sessão expirou. Entre novamente.', 'info'); throw new Error('Sessão expirada. Entre novamente.'); }
+      throw new Error(error.message);
+    }
+    return data;
+  }
+
+  // ---------- pdf.js ----------
+  // O worker é carregado por <script> no index.html (window.pdfjsWorker), então o pdf.js
+  // roda na própria página e não precisa criar Web Worker (que falha com file://).
+  async function iniciarPdfjs() {
+    const lib = window['pdfjsLib'];
+    if (!lib) throw new Error('biblioteca não carregou (sem internet ou CDN bloqueado)');
+    if (!window.pdfjsWorker) throw new Error('worker do pdf.js não carregou (sem internet ou CDN bloqueado)');
+    lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    return lib;
+  }
+  const pdfjsPronto = iniciarPdfjs();
+  pdfjsPronto.catch(() => {});
+  window.addEventListener('unhandledrejection', (e) => toast('Erro: ' + (e.reason?.message || e.reason)));
+  window.addEventListener('error', (e) => toast('Erro: ' + e.message));
+
+  // ---------- abas ----------
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + b.dataset.tab));
+    if (b.dataset.tab === 'servidores') entrarServidores();
+  }));
+
+  // ---------- importar ----------
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => lerArquivos(e.dataTransfer.files));
+  $('#arquivos').addEventListener('change', (e) => { lerArquivos(e.target.files); e.target.value = ''; });
+
+  async function lerArquivos(files) {
+    let pdfs = [...files].filter((f) => /\.pdf$/i.test(f.name));
+    if (!pdfs.length) return toast('Nenhum PDF selecionado.');
+    const grandes = pdfs.filter((f) => f.size > 10 * 1024 * 1024);
+    if (grandes.length) { toast(`${grandes.length} arquivo(s) acima de 10MB ignorado(s).`); pdfs = pdfs.filter((f) => f.size <= 10 * 1024 * 1024); }
+    if (!pdfs.length) return;
+    let lib;
+    try { lib = await pdfjsPronto; } catch (err) { return toast('Falha ao carregar o leitor de PDF (pdf.js): ' + err.message); }
+    toast(`Lendo ${pdfs.length} arquivo(s)...`);
+    for (const f of pdfs) {
+      const it = { id: ++seq, status: 'novo', msg: '', aberto: false, sel: true };
+      try { it.d = await Parser.lerPdf(f, lib); }
+      catch (err) { it.d = { arquivo: f.name, dias: [], avisos: [] }; it.status = 'erro'; it.msg = 'Não foi possível ler o PDF: ' + err.message; console.error(err); }
+      items.push(it);
+    }
+    renderImport();               // mostra já; a checagem de duplicados vem depois
+    try { await marcarDuplicados(); renderImport(); }
+    catch (err) { toast('Lido, mas não consegui consultar o banco: ' + err.message); }
+  }
+
+  // Marca folhas que já existem no banco (mesma matrícula + período).
+  async function marcarDuplicados() {
+    const alvo = items.filter((i) => i.status === 'novo' && i.d.matricula);
+    const mats = [...new Set(alvo.map((i) => i.d.matricula))];
+    if (!mats.length) return;
+    let data;
+    try { data = await rpc('rf_folhas_existentes', { p_matriculas: mats }); }
+    catch (err) { toast('Não foi possível consultar o banco: ' + err.message); return; }
+    const existe = new Set(data.map((f) => `${f.matricula}|${f.periodo_inicio}|${f.periodo_fim}`));
+    for (const i of alvo) {
+      if (existe.has(`${i.d.matricula}|${i.d.periodo_inicio}|${i.d.periodo_fim}`)) i.status = 'duplicado';
+    }
+    // duplicados dentro do próprio lote
+    const vistos = new Set();
+    for (const i of items) {
+      const k = `${i.d.matricula}|${i.d.periodo_inicio}|${i.d.periodo_fim}`;
+      if (i.d.matricula && vistos.has(k) && i.status === 'novo') { i.status = 'erro'; i.msg = 'Repetido neste lote.'; }
+      vistos.add(k);
+    }
+  }
+
+  function situacao(i) {
+    if (i.status === 'salvo') return '<span class="badge b-ok">Salvo</span>';
+    if (i.status === 'duplicado') return '<span class="badge b-info">Já existe no banco</span>';
+    if (i.status === 'erro') return `<span class="badge b-err">Erro</span><br><span class="small">${esc(i.msg)}</span>`;
+    const n = i.d.avisos.length + i.d.dias.reduce((a, x) => a + x.avisos.length, 0);
+    return n ? `<span class="badge b-warn">${n} aviso(s)</span>` : '<span class="badge b-ok">OK</span>';
+  }
+
+  function detalhe(i) {
+    const av = [...i.d.avisos, ...i.d.dias.flatMap((x) => x.avisos.map((a) => `Dia ${x.dia}: ${a}`))];
+    return `<tr class="det"><td colspan="9">
+      ${av.length ? `<ul class="av">${av.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+      <table><thead><tr><th>Data</th><th>Dia</th><th>Batidas</th><th class="num">Total</th></tr></thead><tbody>
+      ${i.d.dias.map((x) => `<tr><td>${br(x.data) || x.dia}</td><td>${esc(x.rotulo)}</td><td>${x.batidas.join(' · ')}</td><td class="num">${hm(x.minutos)}</td></tr>`).join('')}
+      </tbody></table></td></tr>`;
+  }
+
+  function renderImport() {
+    $('#resultado').classList.toggle('hidden', !items.length);
+    $('#lista').innerHTML = items.map((i) => `
+      <tr>
+        <td class="chk"><input type="checkbox" data-sel="${i.id}" ${i.sel ? 'checked' : ''}></td>
+        <td>${esc(i.d.matricula)}</td>
+        <td><a href="#" data-det="${i.id}">${esc(i.d.nome || i.d.arquivo)}</a></td>
+        <td>${esc(i.d.unidade)}</td>
+        <td>${i.d.periodo_inicio ? periodo(i.d.periodo_inicio, i.d.periodo_fim) : ''}</td>
+        <td class="num">${i.d.dias.length}</td>
+        <td class="num">${i.d.total_min != null ? hm(i.d.total_min) : ''}</td>
+        <td>${situacao(i)}</td>
+        <td class="act"><button class="btn sm danger" data-rem="${i.id}">Remover</button></td>
+      </tr>${i.aberto ? detalhe(i) : ''}`).join('');
+    const tot = items.reduce((a, i) => a + (i.d.total_min || 0), 0);
+    const n = items.filter((i) => i.sel && validas(i)).length;
+    $('#resumo').textContent = `${items.length} arquivo(s) · ${hm(tot)} no total · ${n} selecionado(s)`;
+    $('#selTodos').checked = items.length > 0 && items.every((i) => i.sel);
+    $('#btnTxt span').textContent = n ? `Exportar TXT (${n})` : 'Exportar TXT';
+    const nSalvar = items.filter((i) => i.sel && validas(i) && i.status !== 'salvo' && i.status !== 'duplicado').length;
+    if (!$('#btnSalvar').classList.contains('loading')) $('#btnSalvar span').textContent = nSalvar ? `Salvar no banco (${nSalvar})` : 'Salvar no banco';
+  }
+  $('#lista').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-det]'), r = e.target.closest('[data-rem]');
+    if (e.target.matches('[data-sel]')) { items.find((x) => x.id == e.target.dataset.sel).sel = e.target.checked; renderImport(); return; }
+    if (a) { e.preventDefault(); const i = items.find((x) => x.id == a.dataset.det); i.aberto = !i.aberto; renderImport(); }
+    if (r) { items = items.filter((x) => x.id != r.dataset.rem); renderImport(); }
+  });
+  $('#selTodos').addEventListener('change', (e) => { items.forEach((i) => (i.sel = e.target.checked)); renderImport(); });
+  $('#btnLimpar').addEventListener('click', () => { items = []; renderImport(); });
+
+  const validas = (i) => i.d.matricula && i.d.periodo_inicio && i.d.dias.length && i.status !== 'erro';
+  function folhaParaTxt(d) { return { ...d, dias: d.dias.filter((x) => x.data) }; }
+
+  $('#btnTxt').addEventListener('click', async () => {
+    const ok = items.filter((i) => i.sel && validas(i));
+    if (!ok.length) return toast('Marque ao menos um servidor com folha válida.');
+    const nome = `folhas_${new Date().toISOString().slice(0, 10)}.txt`;
+    Txt.baixar(nome, Txt.gerarTxt(ok.map((i) => folhaParaTxt(i.d))), true);
+  });
+
+  $('#btnSalvar').addEventListener('click', async () => {
+    const substituir = $('#substituir').checked;
+    const btn = $('#btnSalvar'), rot = $('#btnSalvar span');
+    const fila = items.filter((x) => x.sel && validas(x) && x.status !== 'salvo');
+    if (!fila.length) return toast('Marque ao menos um servidor com folha válida.');
+    btn.classList.add('loading'); btn.disabled = true;
+    document.querySelectorAll('#resultado .btn:not(#btnSalvar)').forEach((b) => (b.disabled = true));
+    let salvos = 0, pulados = 0, falhas = 0, feitos = 0;
+    for (const i of fila) {
+      rot.textContent = `Salvando ${++feitos} de ${fila.length}...`;
+      if (i.status === 'duplicado' && !substituir) { pulados++; continue; }
+      try { await salvarFolha(i.d, substituir); i.status = 'salvo'; salvos++; }
+      catch (err) { i.status = 'erro'; i.msg = err.message; falhas++; }
+    }
+    btn.classList.remove('loading'); btn.disabled = false;
+    document.querySelectorAll('#resultado .btn').forEach((b) => (b.disabled = false));
+    renderImport();
+    if (salvos) setTimeout(() => { items = items.filter((i) => i.status !== 'salvo'); renderImport(); }, 1200);   // mostra "Salvo" por instantes e tira da lista
+    const partes =[`${salvos} ficha(s) salva(s)`]; if (pulados) partes.push(`${pulados} já existente(s) ignorada(s)`); if (falhas) partes.push(`${falhas} com erro`);
+    toast(partes.join(' · '), falhas ? 'err' : salvos ? 'ok' : undefined);
+  });
+
+  async function salvarFolha(d, substituir) {
+    await rpc('rf_importar', { p_dados: { ...d, dias: d.dias.filter((x) => x.data) }, p_substituir: substituir });
+  }
+
+  // ---------- servidores ----------
+  const POR_PAGINA = 10;
+  let pagina = 1;
+  let aba = 'novas';
+  const diaEnvio = (f) => new Date(f.criado_em).toLocaleDateString('sv-SE');
+  let modalId = null;
+  const abertaFolha = new Set();   // fichas com os dias expandidos (na janela)
+  const diasCache = new Map();     // folha_id -> dias
+  const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const nomeMes = (ym) => `${MESES[+ym.slice(5, 7) - 1]}/${ym.slice(0, 4)}`;
+
+  function preencherSelect(sel, vazio, opcoes) {   // opcoes: [[valor, rótulo]]
+    const atual = sel.value;
+    sel.innerHTML = `<option value="">${vazio}</option>` + opcoes.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+    sel.value = opcoes.some(([v]) => v === atual) ? atual : '';
+  }
+
+  async function carregarHistorico() {
+    if (!token) return mostrarGate();
+    let data;
+    try { data = await rpc('rf_listar', { p_token: token }); }
+    catch (err) { if (token) toast('Erro ao carregar do banco: ' + err.message); return; }
+    hist = data;
+    const meses = [...new Set(hist.map((f) => f.periodo_inicio.slice(0, 7)))].sort().reverse();
+    preencherSelect($('#fMes'), 'Todos os meses', meses.map((m) => [m, nomeMes(m)]));
+    const srvs = new Map(hist.map((f) => [f.rf_servidores.id, f.rf_servidores.nome]));
+    preencherSelect($('#fServidor'), 'Todos os servidores', [...srvs].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')));
+    const unis = [...new Set(hist.map((f) => f.rf_servidores.unidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    preencherSelect($('#fUnidade'), 'Todas as unidades', unis.map((u) => [u, u]));
+    const envios = [...new Set(hist.map(diaEnvio))].sort().reverse();
+    preencherSelect($('#fEnvio'), 'Todas as datas', envios.map((d) => [d, br(d)]));
+    renderServidores();
+    if (modalId) renderModal();
+  }
+
+  function filtrado(ignorarAba) {
+    const mes = $('#fMes').value, sv = $('#fServidor').value, un = $('#fUnidade').value, env = $('#fEnvio').value;
+    return hist.filter((f) => (!mes || f.periodo_inicio.startsWith(mes)) && (!sv || f.rf_servidores.id === sv)
+      && (!un || f.rf_servidores.unidade === un) && (!env || diaEnvio(f) === env)
+      && (ignorarAba || aba === 'todas' || (aba === 'novas') === !f.exportada_em));
+  }
+
+  function agrupado(folhas) {
+    const m = new Map();
+    for (const f of folhas) {
+      const s = f.rf_servidores;
+      const x = m.get(s.id) || { ...s, folhas: [], total: 0, envio: '' };
+      x.folhas.push(f); x.total += f.total_minutos; if (f.criado_em > x.envio) x.envio = f.criado_em; m.set(s.id, x);
+    }
+    // mais recentemente enviados primeiro; empate: ordem alfabética
+    return [...m.values()].sort((a, b) => b.envio.localeCompare(a.envio) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+
+  function numerosPagina(total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const set = new Set([1, total, pagina - 1, pagina, pagina + 1]);
+    return [...set].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b);
+  }
+
+  function renderServidores() {
+    const l = filtrado(), grupos = agrupado(l);
+    const paginas = Math.max(1, Math.ceil(grupos.length / POR_PAGINA));
+    pagina = Math.min(pagina, paginas);
+    for (const id of [...histSel]) if (!grupos.some((g) => g.id === id)) histSel.delete(id);   // só marcados visíveis no filtro
+    const ini = (pagina - 1) * POR_PAGINA, vis = grupos.slice(ini, ini + POR_PAGINA);
+
+    $('#srvLista').innerHTML = vis.map((s) => `<tr>
+      <td class="chk"><input type="checkbox" data-ssel="${s.id}" ${histSel.has(s.id) ? 'checked' : ''}></td>
+      <td>${esc(s.matricula)}</td>
+      <td><a href="#" data-view="${s.id}">${esc(s.nome)}</a></td>
+      <td>${esc(s.unidade)}</td><td class="ctr">${s.folhas.length}</td><td class="ctr">${hm(s.total)}</td>
+      <td class="ctr small">${br(diaEnvio({ criado_em: s.envio }))}</td>
+      <td class="ctr"><div class="acoes"><button class="btn sm view" data-view="${s.id}"><svg class="ico"><use href="#i-eye"/></svg>Exibir servidor</button>
+        <button class="btn sm danger icon-only" data-excl="${s.id}" title="Excluir ${s.folhas.length} ficha(s) deste servidor${aba === 'todas' && !$('#fMes').value && !$('#fEnvio').value ? '' : ' (conforme o filtro atual)'}"><svg class="ico"><use href="#i-trash"/></svg></button></div></td></tr>`).join('')
+      || `<tr><td colspan="8" class="vazio">${aba === 'novas' ? 'Nenhuma ficha nova. Tudo já foi exportado.' : 'Nenhuma ficha para este filtro.'}</td></tr>`;
+
+    const cn = filtrado(true);
+    const nNovas = cn.filter((f) => !f.exportada_em).length;
+    $('#cNovas').textContent = nNovas; $('#cNovas').classList.toggle('tem', nNovas > 0);
+    $('#cExp').textContent = cn.length - nNovas; $('#cTodas').textContent = cn.length;
+    document.querySelectorAll('#abas button').forEach((b) => b.classList.toggle('on', b.dataset.aba === aba));
+    $('#hSelTodos').checked = grupos.length > 0 && grupos.every((g) => histSel.has(g.id));
+    $('#histResumo').textContent = `${grupos.length} servidor(es) • ${l.length} ficha(s) • ${hm(l.reduce((a, f) => a + f.total_minutos, 0))} no total`;
+    $('#btnExcluirSel').classList.toggle('hidden', !histSel.size);
+    $('#btnExcluirSel span').textContent = `Excluir fichas (${histSel.size} marcado(s))`;
+    $('#btnHistTxt span').textContent =histSel.size ? `Exportar TXT (${histSel.size} marcado(s))` : 'Exportar TXT (todos do filtro)';
+
+    $('#pagInfo').textContent = grupos.length ? `Mostrando ${ini + 1} a ${ini + vis.length} de ${grupos.length} resultados` : 'Nenhum resultado';
+    const nums = numerosPagina(paginas); let ant = 0, h = `<button class="pg" data-pg="${pagina - 1}" ${pagina === 1 ? 'disabled' : ''}><svg class="ico"><use href="#i-chev-l"/></svg></button>`;
+    for (const n of nums) { if (ant && n - ant > 1) h += '<span class="pg" style="border:0;background:none">…</span>'; h += `<button class="pg ${n === pagina ? 'on' : ''}" data-pg="${n}">${n}</button>`; ant = n; }
+    h += `<button class="pg" data-pg="${pagina + 1}" ${pagina === paginas ? 'disabled' : ''}><svg class="ico"><use href="#i-chev-r"/></svg></button>`;
+    $('#pagBtns').innerHTML = h;
+  }
+
+  document.querySelectorAll('#abas button').forEach((b) => b.addEventListener('click', () => { aba = b.dataset.aba; histSel.clear(); pagina = 1; renderServidores(); }));
+  ['#fMes', '#fServidor', '#fUnidade', '#fEnvio'].forEach((q) => $(q).addEventListener('change', () => { pagina = 1; renderServidores(); }));
+  $('#btnAtualizar').addEventListener('click', () => { carregarHistorico(); toast('Dados atualizados.'); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F5' && !$('#srvConteudo').classList.contains('hidden') && !$('#tab-servidores').classList.contains('hidden')) { e.preventDefault(); $('#btnAtualizar').click(); }
+    if (e.key === 'Escape') fecharModal();
+  });
+  $('#pagBtns').addEventListener('click', (e) => { const b = e.target.closest('[data-pg]'); if (b && !b.disabled) { pagina = +b.dataset.pg; renderServidores(); } });
+  $('#srvLista').addEventListener('change', (e) => {
+    if (!e.target.matches('[data-ssel]')) return;
+    e.target.checked ? histSel.add(e.target.dataset.ssel) : histSel.delete(e.target.dataset.ssel);
+    renderServidores();
+  });
+  $('#hSelTodos').addEventListener('change', (e) => {
+    agrupado(filtrado()).forEach((g) => (e.target.checked ? histSel.add(g.id) : histSel.delete(g.id)));
+    renderServidores();
+  });
+  $('#srvLista').addEventListener('click', (e) => {
+    const v = e.target.closest('[data-view]'); if (v) { e.preventDefault(); abrirModal(v.dataset.view); }
+    const x = e.target.closest('[data-excl]');
+    if (x) { const g = agrupado(filtrado()).find((s) => s.id === x.dataset.excl); if (g) excluirFichas(g.folhas.map((f) => f.id), `${g.folhas.length} ficha(s) de ${g.nome}`); }
+  });
+  $('#btnExcluirSel').addEventListener('click', () => {
+    const fs = filtrado().filter((f) => histSel.has(f.rf_servidores.id));
+    excluirFichas(fs.map((f) => f.id), `${fs.length} ficha(s) de ${histSel.size} servidor(es) marcado(s)`);
+  });
+  async function excluirFichas(ids, desc) {
+    if (!ids.length) return toast('Nada para excluir.');
+    const ok = await confirmarComSenha({
+      titulo: 'Excluir fichas', texto: `Você vai excluir <b>${esc(desc)}</b>. As fichas serão apagadas do banco e não dá para desfazer.`,
+      acao: (senha) => rpc('rf_excluir_folhas', { p_token: token, p_ids: ids, p_senha: senha }),
+    });
+    if (!ok) return;
+    histSel.clear(); toast(`${ok.qtd ?? ids.length} ficha(s) excluída(s).`, 'ok'); carregarHistorico();
+  }
+
+  // Janela "digite sua senha para excluir". Fica aberta até acertar a senha ou cancelar.
+  // acao(senha) deve devolver {ok, erro}; resolve com o resultado ou null se cancelou.
+  function confirmarComSenha({ titulo, texto, acao }) {
+    return new Promise((resolve) => {
+      const ov = $('#modalSenha'), corpo = $('#senhaCorpo');
+      corpo.innerHTML = `<form id="sForm" class="adm-gate">
+        <div class="adm-icone perigo"><svg class="ico"><use href="#i-trash"/></svg></div>
+        <h2>${titulo}</h2><p class="adm-sub">${texto}</p>
+        ${campoSenha('sSenha', 'Digite a sua senha para confirmar', 'current-password')}
+        <button class="btn danger-solid" type="submit" data-rot="Excluir definitivamente">Excluir definitivamente</button>
+        <button class="btn adm-cancelar" type="button" id="sCancelar">Cancelar</button>
+        <p class="msg" id="sMsg" role="alert"></p></form>`;
+      ov.classList.remove('hidden'); $('#sSenha').focus();
+      const fechar = (v) => { ov.classList.add('hidden'); corpo.innerHTML = ''; ov.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc_); resolve(v); };
+      const fora = (e) => { if (e.target === ov) fechar(null); };
+      const esc_ = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); fechar(null); } };
+      ov.addEventListener('mousedown', fora); document.addEventListener('keydown', esc_, true);
+      $('#sCancelar').onclick = () => fechar(null);
+      $('#sForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = e.target.querySelector('button[type=submit]'), senha = $('#sSenha').value;
+        const erro = (m) => {
+          const el = $('#sMsg'); el.className = 'msg err'; el.innerHTML = `<span>${ICONE_ERR}</span><span>${esc(m)}</span>`;
+          const f = $('#sForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); $('#sSenha').focus(); $('#sSenha').select();
+        };
+        if (!senha) return erro('Digite a sua senha.');
+        carregando(btn, true, 'Excluindo...');
+        try {
+          const r = await acao(senha);
+          if (r && r.ok) return fechar(r);
+          carregando(btn, false); erro(r?.erro || 'Não foi possível excluir.');
+        } catch (err) {
+          if (/^Sessão expirada/.test(err.message)) return fechar(null);   // o aviso e a tela de login já foram mostrados
+          carregando(btn, false); erro('Erro: ' + err.message);
+        }
+      };
+    });
+  }
+
+  // ----- exportação -----
+  async function baixarFichas(ids) {
+    if (!ids.length) return toast('Nada para exportar.');
+    const nome = `folhas_${new Date().toISOString().slice(0, 10)}.txt`;
+    let folhas;
+    try { folhas = await rpc('rf_exportar', { p_token: token, p_ids: ids, p_nome: nome }); }
+    catch (err) { return toast('Erro: ' + err.message); }
+    const conv = folhas.map((f) => ({
+      ...f.rf_servidores, periodo_inicio: f.periodo_inicio, periodo_fim: f.periodo_fim,
+      dias: f.rf_folha_dias.map((d) => ({ data: d.dia, tipo: d.tipo, batidas: d.batidas, minutos: d.minutos })),
+    }));
+    Txt.baixar(nome, Txt.gerarTxt(conv), true);
+    // fichas novas passam a "exportadas"
+    const novas = hist.filter((f) => ids.includes(f.id) && !f.exportada_em).map((f) => f.id);
+    if (novas.length) {
+      try { await rpc('rf_marcar', { p_token: token, p_ids: novas, p_exportada: true }); }
+      catch (err) { return toast('TXT gerado, mas não consegui marcar como exportada: ' + err.message); }
+      toast(`${novas.length} ficha(s) movida(s) para "Já exportadas".`); histSel.clear(); carregarHistorico();
+    }
+  }
+
+  $('#btnHistTxt').addEventListener('click', () => {
+    const l = filtrado();
+    baixarFichas((histSel.size ? l.filter((f) => histSel.has(f.rf_servidores.id)) : l).map((f) => f.id));
+  });
+  $('#btnCsv').addEventListener('click', () => {
+    const linhas = ['matricula;nome;unidade;fichas;total_hhmm'];
+    for (const s of agrupado(filtrado())) linhas.push([s.matricula, s.nome, s.unidade ?? '', s.folhas.length, hm(s.total)].join(';'));
+    Txt.baixar('totais_servidores.csv', '\ufeff' + linhas.join('\r\n'));
+  });
+
+  // ----- janela do servidor -----
+  function abrirModal(id) { modalId = id; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; renderModal(); }
+  function fecharModal() { modalId = null; $('#modal').classList.add('hidden'); document.body.style.overflow = ''; }
+  $('#mFechar').addEventListener('click', fecharModal);
+  $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') fecharModal(); });
+
+  function renderModal() {
+    const folhas = hist.filter((f) => f.rf_servidores.id === modalId).sort((a, b) => b.periodo_inicio.localeCompare(a.periodo_inicio));
+    if (!folhas.length) return fecharModal();
+    const s = folhas[0].rf_servidores;
+    const total = folhas.reduce((a, f) => a + f.total_minutos, 0);
+    const dias = folhas.reduce((a, f) => a + (f.rf_folha_dias[0]?.count ?? 0), 0);
+    const diasHtml = (fid) => {
+      const d = diasCache.get(fid);
+      if (!d) return '<tr class="det"><td colspan="7" class="muted">Carregando...</td></tr>';
+      return `<tr class="det"><td colspan="7"><table><thead><tr><th>Data</th><th>Dia</th><th>Batidas</th><th class="num">Horas</th></tr></thead><tbody>
+        ${d.map((x) => `<tr><td>${br(x.dia)}</td><td>${esc(x.rotulo)}</td><td>${(x.batidas || []).join(' · ')}</td><td class="num">${hm(x.minutos)}</td></tr>`).join('')}
+        </tbody></table></td></tr>`;
+    };
+    $('#mCorpo').innerHTML = `
+      <div class="m-head"><h2>${esc(s.nome)}</h2><p>${esc(s.matricula)} · ${esc(s.unidade)}</p></div>
+      <div class="m-stats">
+        <div class="stat"><b>${folhas.length}</b><span>ficha(s) enviada(s)</span></div>
+        <div class="stat"><b>${dias}</b><span>dia(s) trabalhado(s)</span></div>
+        <div class="stat"><b>${hm(total)}</b><span>horas no total</span></div>
+      </div>
+      <div class="m-actions">
+        <button class="btn primary" data-stxt="${s.id}"><svg class="ico"><use href="#i-download"/></svg>Exportar TXT do servidor</button>
+        <div class="spacer"></div>
+        <button class="btn danger" data-delsrv="${s.id}"><svg class="ico"><use href="#i-trash"/></svg>Excluir servidor</button>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Período</th><th class="num">Dias</th><th class="num">Horas</th><th>Arquivo</th><th>Enviada em</th><th>Status</th><th class="ctr">Ações</th></tr></thead><tbody>
+        ${folhas.map((f) => `<tr>
+          <td><a href="#" data-tfolha="${f.id}">${abertaFolha.has(f.id) ? '▾' : '▸'} ${periodo(f.periodo_inicio, f.periodo_fim)}</a></td>
+          <td class="num">${f.rf_folha_dias[0]?.count ?? 0}</td><td class="num">${hm(f.total_minutos)}</td>
+          <td class="small">${esc(f.arquivo_nome)}</td><td class="small">${new Date(f.criado_em).toLocaleDateString('pt-BR')}</td>
+          <td>${f.exportada_em ? `<span class="badge b-ok">Exportada ${new Date(f.exportada_em).toLocaleDateString('pt-BR')}</span>` : '<span class="badge b-new">Nova</span>'}</td>
+          <td class="ctr" style="white-space:nowrap">
+            <button class="btn sm" data-tog="${f.id}" title="${f.exportada_em ? 'Voltar para Novas' : 'Marcar como exportada'}">${f.exportada_em ? 'Marcar nova' : 'Marcar exportada'}</button>
+            <button class="btn sm" data-ftxt="${f.id}" title="Exportar TXT desta ficha"><svg class="ico"><use href="#i-download"/></svg>TXT</button>
+            <button class="btn sm danger" data-del="${f.id}" title="Excluir ficha"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>
+          ${abertaFolha.has(f.id) ? diasHtml(f.id) : ''}`).join('')}
+        </tbody></table></div>`;
+  }
+
+  async function carregarDias(fid) {
+    if (diasCache.has(fid)) return;
+    try { diasCache.set(fid, await rpc('rf_dias', { p_token: token, p_folha: fid })); }
+    catch (err) { toast('Erro: ' + err.message); }
+  }
+
+  $('#mCorpo').addEventListener('click', async (e) => {
+    const tf = e.target.closest('[data-tfolha]'), ft = e.target.closest('[data-ftxt]'), st = e.target.closest('[data-stxt]');
+    const del = e.target.closest('[data-del]'), dsrv = e.target.closest('[data-delsrv]');
+    if (tf) {
+      e.preventDefault(); const id = tf.dataset.tfolha;
+      if (abertaFolha.has(id)) { abertaFolha.delete(id); renderModal(); }
+      else { abertaFolha.add(id); renderModal(); await carregarDias(id); renderModal(); }
+    }
+    const tg = e.target.closest('[data-tog]');
+    if (tg) {
+      const f = hist.find((x) => x.id === tg.dataset.tog);
+      try { await rpc('rf_marcar', { p_token: token, p_ids: [f.id], p_exportada: !f.exportada_em }); }
+      catch (err) { return toast('Erro: ' + err.message); }
+      carregarHistorico();
+    }
+    if (ft) baixarFichas([ft.dataset.ftxt]);
+    if (st) baixarFichas(hist.filter((f) => f.rf_servidores.id === st.dataset.stxt).map((f) => f.id));
+    if (del) {
+      const ok = await confirmarComSenha({
+        titulo: 'Excluir ficha', texto: 'Esta ficha será apagada do banco e não dá para desfazer.',
+        acao: (senha) => rpc('rf_excluir_folhas', { p_token: token, p_ids: [del.dataset.del], p_senha: senha }),
+      });
+      if (ok) { toast('Ficha excluída.', 'ok'); carregarHistorico(); }
+    }
+    if (dsrv) {
+      const ok = await confirmarComSenha({
+        titulo: 'Excluir servidor', texto: 'O servidor e <b>todas as fichas dele</b> serão apagados e não dá para desfazer.',
+        acao: (senha) => rpc('rf_excluir_servidor', { p_token: token, p_id: dsrv.dataset.delsrv, p_senha: senha }),
+      });
+      if (ok) { histSel.delete(dsrv.dataset.delsrv); fecharModal(); toast('Servidor excluído.', 'ok'); carregarHistorico(); }
+    }
+  });
+
+  // ---------- acesso à aba Servidores (matrícula autorizada + senha própria) ----------
+  const gate = { etapa: 'matricula', matricula: '', aviso: null };
+  const IDLE_MS = 30 * 60 * 1000;
+  let idleT;
+  const ICONE_ERR = '⚠', ICONE_OK = '✓', ICONE_INFO = 'ℹ';
+
+  function resetIdle() {
+    clearTimeout(idleT);
+    if (token) idleT = setTimeout(() => semSessao('Sessão encerrada por inatividade. Entre novamente.', 'info'), IDLE_MS);
+  }
+  ['click', 'keydown', 'scroll'].forEach((ev) => document.addEventListener(ev, resetIdle, { passive: true }));
+
+  function mostrarGate(msg, tipo) {
+    fecharModal();
+    $('#srvConteudo').classList.add('hidden'); $('#gate').classList.remove('hidden');
+    renderGate(msg, tipo);
+  }
+  function semSessao(msg, tipo) {
+    token = null; clearTimeout(idleT);
+    ['rf_token', 'rf_nome', 'rf_mat'].forEach((k) => sessionStorage.removeItem(k));
+    hist = []; histSel.clear(); gate.etapa = 'matricula';
+    gate.aviso = msg ? { msg, tipo: tipo || 'info' } : null;
+    if (!$('#tab-servidores').classList.contains('hidden')) mostrarGate();
+  }
+
+  function entrarServidores() {
+    if (!token) { gate.etapa = 'matricula'; return mostrarGate(); }
+    $('#gate').classList.add('hidden'); $('#srvConteudo').classList.remove('hidden');
+    $('#sNome').textContent = 'Olá, ' + (primeiroNome(sessionStorage.getItem('rf_nome')) || 'usuário') + '!';
+    $('#sMat').textContent = '· ' + (sessionStorage.getItem('rf_mat') || '');
+    resetIdle(); carregarHistorico();
+  }
+
+  const campoSenha = (id, rotulo, auto) => `<label>${rotulo}
+    <span class="pw"><input type="password" id="${id}" autocomplete="${auto}" spellcheck="false">
+    <button type="button" class="olho" data-olho="${id}" title="Mostrar senha" aria-label="Mostrar senha"><svg class="ico"><use href="#i-eye"/></svg></button></span></label>
+    <div class="caps" data-caps>⚠ Caps Lock está ativado</div>`;
+  const msgHtml = (m, tipo) => `<p class="msg ${m ? tipo : ''}" id="gMsg" role="alert" aria-live="polite">${m ? `<span>${tipo === 'err' ? ICONE_ERR : tipo === 'ok' ? ICONE_OK : ICONE_INFO}</span><span>${esc(m)}</span>` : ''}</p>`;
+  const passos = (n) => `<div class="passos" aria-hidden="true"><i class="${n >= 1 ? 'on' : ''}"></i><i class="${n >= 2 ? 'on' : ''}"></i></div>`;
+
+  function renderGate(msg, tipo = 'err') {
+    if (!msg && gate.aviso) { msg = gate.aviso.msg; tipo = gate.aviso.tipo; }
+    gate.aviso = null;
+    const g = $('#gateCorpo');
+    if (gate.etapa === 'matricula') {
+      const lembrada = localStorage.getItem('rf_mat') || '';
+      g.innerHTML = `${passos(1)}<h2><svg class="ico"><use href="#i-lock"/></svg>Acesso restrito</h2>
+        <p>Informe sua matrícula para acessar a aba Servidores.</p>
+        <label>Matrícula<input type="text" class="mat" id="gMat" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="Ex.: DF1400212" value="${esc(gate.matricula || lembrada)}"></label>
+        <label class="check mini"><input type="checkbox" id="gLembrar" ${lembrada || !localStorage.getItem('rf_mat_off') ? 'checked' : ''}> Lembrar minha matrícula neste computador</label>
+        <button class="btn primary" type="submit" data-rot="Continuar">Continuar</button>${msgHtml(msg, tipo)}
+        <p class="ajuda">Ainda não tem acesso? Peça ao administrador para autorizar a sua matrícula.</p>`;
+    } else if (gate.etapa === 'criar') {
+      g.innerHTML = `${passos(2)}<h2>Primeiro acesso</h2>
+        <p>A matrícula <b>${esc(gate.matricula)}</b> está autorizada. Crie uma senha para os próximos acessos.</p>
+        ${campoSenha('gSenha', 'Nova senha', 'new-password')}
+        <div class="forca" id="gForca" data-n="0"><i></i><i></i><i></i><i></i></div>
+        <div class="forca-txt"><span id="gForcaTxt">Digite uma senha</span></div>
+        ${campoSenha('gSenha2', 'Confirmar senha', 'new-password')}
+        <ul class="reqs"><li id="rq1">Pelo menos 8 caracteres</li><li id="rq2">As duas senhas são iguais</li></ul>
+        <button class="btn primary" type="submit" data-rot="Criar senha e entrar" disabled>Criar senha e entrar</button>${msgHtml(msg, tipo)}
+        <a href="#" class="voltar" data-voltar>← Usar outra matrícula</a>`;
+    } else {
+      g.innerHTML = `${passos(2)}<h2>Bem-vindo(a) de volta</h2><p>Matrícula <b>${esc(gate.matricula)}</b></p>
+        ${campoSenha('gSenha', 'Senha', 'current-password')}
+        <button class="btn primary" type="submit" data-rot="Entrar">Entrar</button>${msgHtml(msg, tipo)}
+        <a href="#" class="voltar" data-esqueci>Esqueci minha senha</a>
+        <a href="#" class="voltar" data-voltar>← Usar outra matrícula</a>
+        <p class="ajuda hidden" id="gEsqueci">Peça ao administrador para <b>redefinir sua senha</b>. No próximo acesso você cria uma nova.</p>`;
+    }
+    const f = g.querySelector('input'); if (f) { f.focus(); f.select?.(); }
+  }
+
+  const FORCA_TXT = ['Digite uma senha', 'Fraca', 'Razoável', 'Boa', 'Forte'];
+  function forcaSenha(s) {
+    if (!s) return 0;
+    if (s.length < 8) return 1;
+    const n = (s.length >= 12) + (/[a-z]/.test(s) && /[A-Z]/.test(s)) + /\d/.test(s) + /[^A-Za-z0-9]/.test(s);
+    return Math.min(4, Math.max(2, 1 + n));
+  }
+  function atualizarCriar() {
+    const a = $('#gSenha')?.value ?? '', b = $('#gSenha2')?.value ?? '';
+    if (!$('#gForca')) return;
+    const n = forcaSenha(a);
+    $('#gForca').dataset.n = n; $('#gForcaTxt').textContent = FORCA_TXT[n];
+    const ok1 = a.length >= 8, ok2 = a !== '' && a === b;
+    $('#rq1').classList.toggle('ok', ok1); $('#rq2').classList.toggle('ok', ok2);
+    $('#gateForm button[type=submit]').disabled = !(ok1 && ok2);
+  }
+
+  function carregando(btn, on, txt) {
+    btn.classList.toggle('loading', on);
+    btn.textContent = on ? txt : btn.dataset.rot;
+    btn.disabled = on;
+  }
+  function falhou(msg, focoId) {
+    renderGateMsg(msg, 'err');
+    const f = $('#gateForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
+    const el = focoId && $('#' + focoId); if (el) { el.focus(); el.select?.(); }
+  }
+  function renderGateMsg(msg, tipo) {
+    const el = $('#gMsg'); el.className = 'msg ' + tipo;
+    el.innerHTML = `<span>${tipo === 'err' ? ICONE_ERR : tipo === 'ok' ? ICONE_OK : ICONE_INFO}</span><span>${esc(msg)}</span>`;
+  }
+
+  $('#gateCorpo').addEventListener('click', (e) => {
+    if (e.target.closest('[data-voltar]')) { e.preventDefault(); gate.etapa = 'matricula'; renderGate(); }
+    if (e.target.closest('[data-esqueci]')) { e.preventDefault(); $('#gEsqueci').classList.toggle('hidden'); }
+  });
+  // mostrar/ocultar senha (serve também para a janela do administrador)
+  document.addEventListener('click', (e) => {
+    const o = e.target.closest('[data-olho]'); if (!o) return;
+    const i = document.getElementById(o.dataset.olho); const mostrar = i.type === 'password';
+    i.type = mostrar ? 'text' : 'password'; o.classList.toggle('on', mostrar);
+    o.title = o.ariaLabel = mostrar ? 'Ocultar senha' : 'Mostrar senha'; i.focus();
+  });
+  // aviso de Caps Lock
+  const capsAviso = (e) => {
+    if (!e.target.matches?.('input[type=password]') || !e.getModifierState) return;
+    const aviso = e.target.closest('label')?.nextElementSibling; if (aviso?.matches('[data-caps]')) aviso.classList.toggle('on', e.getModifierState('CapsLock'));
+  };
+  document.addEventListener('keydown', capsAviso); document.addEventListener('keyup', capsAviso);
+  $('#gateCorpo').addEventListener('input', (e) => {
+    if (e.target.id === 'gMat') { const p = e.target.selectionStart; e.target.value = e.target.value.toUpperCase(); e.target.setSelectionRange(p, p); }
+    if (e.target.id === 'gSenha' || e.target.id === 'gSenha2') atualizarCriar();
+    const m = $('#gMsg'); if (m && m.textContent) { m.className = 'msg'; m.textContent = ''; }   // some o erro ao voltar a digitar
+  });
+
+  $('#gateForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    try {
+      if (gate.etapa === 'matricula') {
+        const m = $('#gMat').value.trim().toUpperCase();
+        if (!m) return falhou('Informe a sua matrícula.', 'gMat');
+        carregando(btn, true, 'Verificando...');
+        const r = await rpc('rf_acesso_status', { p_matricula: m });
+        gate.matricula = m;
+        if ($('#gLembrar').checked) { localStorage.setItem('rf_mat', m); localStorage.removeItem('rf_mat_off'); }
+        else { localStorage.removeItem('rf_mat'); localStorage.setItem('rf_mat_off', '1'); }
+        if (!r.autorizada) { carregando(btn, false); return falhou('Esta matrícula não está autorizada. Procure o administrador.', 'gMat'); }
+        gate.etapa = r.tem_senha ? 'entrar' : 'criar'; renderGate();
+      } else {
+        const senha = $('#gSenha').value;
+        if (!senha) return falhou('Digite a senha.', 'gSenha');
+        if (gate.etapa === 'criar' && senha !== $('#gSenha2').value) return falhou('As senhas não conferem.', 'gSenha2');
+        carregando(btn, true, gate.etapa === 'criar' ? 'Criando...' : 'Entrando...');
+        const r = await rpc(gate.etapa === 'criar' ? 'rf_criar_senha' : 'rf_entrar', { p_matricula: gate.matricula, p_senha: senha });
+        if (!r.ok) { carregando(btn, false); if (gate.etapa === 'criar') atualizarCriar(); return falhou(r.erro, 'gSenha'); }
+        token = r.token; sessionStorage.setItem('rf_token', token);
+        sessionStorage.setItem('rf_nome', r.nome); sessionStorage.setItem('rf_mat', gate.matricula);
+        toast(gate.etapa === 'criar' ? `Senha criada! Bem-vindo(a), ${primeiroNome(r.nome)}.` : `Bem-vindo(a), ${primeiroNome(r.nome)}.`, 'ok');
+        gate.etapa = 'matricula'; entrarServidores();
+      }
+    } catch (err) {
+      const b = e.target.querySelector('button[type=submit]'); if (b) carregando(b, false);
+      if (gate.etapa === 'criar') atualizarCriar();
+      falhou('Não foi possível concluir: ' + err.message);
+    }
+  });
+
+  $('#btnSair').addEventListener('click', async () => {
+    const t = token; semSessao('Você saiu com segurança.', 'ok');
+    try { await sb.rpc('rf_sair', { p_token: t }); } catch {}
+  });
+
+  // ---------- autorizações (engrenagem; senha de administrador = secret SENHA_SERVIDORES) ----------
+  let senhaAdm = '';
+  const dataBr = (iso) => new Date(iso).toLocaleDateString('pt-BR');
+
+  function abrirAdm() { senhaAdm = ''; $('#modalAdm').classList.remove('hidden'); document.body.style.overflow = 'hidden'; renderAdmGate(); }
+  function fecharAdm() { senhaAdm = ''; $('#modalAdm').classList.add('hidden'); if (!modalId) document.body.style.overflow = ''; }
+  $('#btnEngrenagem').addEventListener('click', abrirAdm);
+  $('#admFechar').addEventListener('click', fecharAdm);
+  $('#modalAdm').addEventListener('mousedown', (e) => { if (e.target.id === 'modalAdm') fecharAdm(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharAdm(); });
+
+  function renderAdmGate(msg = '') {
+    $('#admCorpo').innerHTML = `<form id="admForm" class="adm-gate">
+      <div class="adm-icone"><svg class="ico"><use href="#i-lock"/></svg></div>
+      <h2>Autorizações</h2>
+      <p class="adm-sub">Área restrita ao administrador. Informe a senha para gerenciar quem pode acessar a aba Servidores.</p>
+      ${campoSenha('aSenha', 'Senha de administrador', 'off')}
+      <button class="btn primary" type="submit" data-rot="Entrar">Entrar</button>
+      <button class="btn adm-cancelar" type="button" id="admCancelar">Cancelar</button>
+      <p class="msg ${msg ? 'err' : ''}" role="alert">${msg ? `<span>${ICONE_ERR}</span><span>${esc(msg)}</span>` : ''}</p></form>`;
+    if (msg) { const f = $('#admForm'); f.classList.add('shake'); }
+    $('#aSenha').focus();
+  }
+
+  async function admChamar(nome, args) {
+    try {
+      const r = await rpc(nome, { p_senha: senhaAdm, ...args });
+      if (!r.ok) { if (/Senha|Muitas|secret|Vault/i.test(r.erro)) { senhaAdm = ''; renderAdmGate(r.erro); } else toast(r.erro, 'err'); return null; }
+      return r;
+    } catch (err) { toast('Erro: ' + err.message, 'err'); return null; }
+  }
+
+  $('#admCorpo').addEventListener('click', (e) => { if (e.target.id === 'admCancelar') fecharAdm(); });
+  $('#admCorpo').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    if (e.target.id === 'admForm') {
+      senhaAdm = $('#aSenha').value; if (!senhaAdm) return;
+      carregando(btn, true, 'Verificando...');
+      await carregarAdm();
+      if (document.getElementById('admForm')) carregando(btn, false);   // ainda na tela de senha = falhou
+      else if (!senhaAdm) { /* voltou à tela de senha, já com a mensagem */ }
+      return;
+    }
+    if (e.target.id === 'admAdd') {
+      const mat = $('#aMat').value.trim().toUpperCase(), nome = $('#aNome').value.trim();
+      if (!mat || !nome) return;
+      carregando(btn, true, 'Autorizando...');
+      const r = await admChamar('rf_adm_autorizar', { p_matricula: mat, p_nome: nome });
+      if (r) { toast(`Matrícula ${mat} autorizada.`, 'ok'); await carregarAdm(mat); $('#aMat').focus(); } else if (btn.isConnected) carregando(btn, false);
+    }
+  });
+  $('#admCorpo').addEventListener('input', (e) => { if (e.target.id === 'aMat') e.target.value = e.target.value.toUpperCase(); });
+
+  async function carregarAdm(destacar) {
+    const r = await admChamar('rf_adm_listar', {}); if (!r) return;
+    const n = r.dados.length, sem = r.dados.filter((a) => !a.tem_senha).length;
+    $('#admCorpo').innerHTML = `
+      <div class="m-head"><h2><svg class="ico"><use href="#i-gear"/></svg> Autorizações</h2>
+        <p>Só as matrículas listadas aqui acessam a aba Servidores. No primeiro acesso, a pessoa cria a própria senha.</p></div>
+      <form id="admAdd" class="adm-form">
+        <label>Matrícula<input type="text" class="mat" id="aMat" placeholder="DF1400212" autocomplete="off" required></label>
+        <label>Nome<input type="text" id="aNome" placeholder="Nome da pessoa" autocomplete="off" required></label>
+        <button class="btn primary" type="submit" data-rot="Autorizar">Autorizar</button>
+      </form>
+      <div class="info" style="padding:8px 0 0"><svg class="ico"><use href="#i-info"/></svg><span>${n} autorizada(s)${sem ? ` • ${sem} aguardando o primeiro acesso` : ''}</span></div>
+      <div class="tablewrap"><table><thead><tr><th>Matrícula</th><th>Nome</th><th>Situação</th><th>Autorizada em</th><th class="ctr">Ações</th></tr></thead><tbody>
+        ${r.dados.map((a) => `<tr class="${a.matricula === destacar ? 'novo' : ''}"><td>${esc(a.matricula)}</td><td>${esc(a.nome)}</td>
+          <td>${a.tem_senha ? '<span class="badge b-ok">Senha criada</span>' : '<span class="badge b-warn">Aguardando 1º acesso</span>'}</td>
+          <td class="small">${dataBr(a.autorizada_em)}</td>
+          <td class="ctr" style="white-space:nowrap">
+            ${a.tem_senha ? `<button class="btn sm" data-redef="${esc(a.matricula)}" title="Apaga a senha; a pessoa cria outra no próximo acesso">Redefinir senha</button>` : ''}
+            <button class="btn sm danger" data-rev="${esc(a.matricula)}">Revogar</button></td></tr>`).join('')
+          || '<tr><td colspan="5" class="vazio">Nenhuma matrícula autorizada ainda. Use o formulário acima.</td></tr>'}
+      </tbody></table></div>`;
+  }
+  $('#admCorpo').addEventListener('click', async (e) => {
+    const rv = e.target.closest('[data-rev]'), rd = e.target.closest('[data-redef]');
+    if (rv) {
+      if (!confirm(`Revogar o acesso da matrícula ${rv.dataset.rev}?\nA senha e as sessões abertas dela serão apagadas.`)) return;
+      if (await admChamar('rf_adm_remover', { p_matricula: rv.dataset.rev })) { toast('Acesso revogado.', 'ok'); carregarAdm(); }
+    }
+    if (rd) {
+      if (!confirm(`Redefinir a senha da matrícula ${rd.dataset.redef}?\nEla criará uma nova no próximo acesso.`)) return;
+      if (await admChamar('rf_adm_redefinir', { p_matricula: rd.dataset.redef })) { toast('Senha redefinida. A pessoa criará outra no próximo acesso.', 'ok'); carregarAdm(rd.dataset.redef); }
+    }
+  });
+
+  // ---------- inicialização ----------
+  sb.rpc('rf_ping').then(({ error }) => {
+    const st = $('#status'); st.className = 'dot ' + (error ? 'off' : 'on');
+    $('#btnEngrenagem').title = error ? 'Autorizações — sem conexão com o banco' : 'Autorizações (administrador)';
+    if (error) toast('Banco não respondeu: ' + error.message + ' (o sql/acesso.sql já foi executado?)');
+  });
+})();
