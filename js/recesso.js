@@ -100,7 +100,10 @@
   function aoAtualizar() { if (!X) return; conf.diasOk = false; if (vista === 'conf') abrir('conf'); }
 
   // ---------------- CONFERÊNCIA ----------------
-  const mesNum = () => (ehRecesso(conf.mes) ? +conf.mes.slice(5, 7) : conf.sim);
+  const TODOS = 'todos';
+  const numDe = (m) => (ehRecesso(m) ? +m.slice(5, 7) : conf.sim);
+  const mesNum = () => numDe(conf.mes);
+  const listaMeses = () => (conf.mes === TODOS ? meses().slice().sort() : conf.mes ? [conf.mes] : []);
 
   function prontos() {
     const p = D.param?.dados;
@@ -122,7 +125,9 @@
     conf.res = [];
     const pr = prontos(); if (!pr[0].ok || !pr[1].ok || !pr[2].ok || !conf.mes) return;
     montar();
-    conf.res = Folha.calcular(conf.plan, fichasMap(), { mes: conf.mes, mesNum: mesNum(), simulado: !ehRecesso(conf.mes), regra: conf.regra, over: conf.over, cfg: conf.cfg });
+    const fm = fichasMap();
+    conf.res = listaMeses().flatMap((m) => Folha.calcular(conf.plan, fm, { mes: m, mesNum: numDe(m), simulado: !ehRecesso(m), regra: conf.regra, over: conf.over, cfg: conf.cfg }).map((r) => { r.mesRef = m; r.mesN = numDe(m); return r; }));
+    if (conf.mes === TODOS) conf.res.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR') || a.mesRef.localeCompare(b.mesRef));
   }
 
   function rConf() {
@@ -132,6 +137,7 @@
     const ms = meses(); if (!conf.mes) conf.mes = ms[0] || '';
     recalcular();
     const pr = prontos(), tudo = pr.every((x) => x.ok);
+    const cm = conf.mes === TODOS, temTeste = listaMeses().some((m) => !ehRecesso(m));
     const R = conf.res, ok = R.filter((r) => !r.erros.length && r.valor > 0);
     const nAv = R.filter((r) => r.avisos.length).length, nEr = R.filter((r) => r.erros.length).length, nSem = R.filter((r) => r.semFicha).length;
     const tot = (k) => ok.reduce((a, r) => a + (r[k] || 0), 0);
@@ -142,22 +148,22 @@
       <ol class="conf-req">${pr.map((x) => `<li class="${x.ok ? 'ok' : 'falta'}"><span class="mk">${x.ok ? '✓' : '!'}</span><div><b>${x.t}</b><small>${X.esc(x.d)}</small></div>${x.ok ? '' : `<button class="btn sm" data-ir="${x.ir}">${x.ir === 'fichas' ? 'Ir para Importar' : 'Preencher'}</button>`}</li>`).join('')}</ol>
       <div class="filters">
         <div class="field"><span>Mês de referência</span>
-          <div class="sel"><svg class="ico"><use href="#i-cal"/></svg><select id="cfMes">${ms.map((m) => `<option value="${m}" ${m === conf.mes ? 'selected' : ''}>${X.nomeMes(m)}${ehRecesso(m) ? ' — layout ' + (+m.slice(5) === 12 ? 'dezembro' : 'janeiro') : ' — só para teste'}</option>`).join('') || '<option>Sem fichas salvas</option>'}</select></div></div>
+          <div class="sel"><svg class="ico"><use href="#i-cal"/></svg><select id="cfMes">${ms.length > 1 ? `<option value="todos" ${conf.mes === TODOS ? 'selected' : ''}>Todos os meses</option>` : ''}${ms.map((m) => `<option value="${m}" ${m === conf.mes ? 'selected' : ''}>${X.nomeMes(m)}${ehRecesso(m) ? ' — layout ' + (+m.slice(5) === 12 ? 'dezembro' : 'janeiro') : ' — só para teste'}</option>`).join('') || '<option>Sem fichas salvas</option>'}</select></div></div>
         <div class="field"><span>Quais dias são compensação</span>
           <div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfRegra">
             <option value="ultimos" ${conf.regra === 'ultimos' ? 'selected' : ''}>Os últimos dias (provisório)</option>
             <option value="primeiros" ${conf.regra === 'primeiros' ? 'selected' : ''}>Os primeiros dias</option>
             <option value="menores" ${conf.regra === 'menores' ? 'selected' : ''}>Os dias de menor duração</option></select></div></div>
-        ${!ehRecesso(conf.mes) && conf.mes ? `<div class="field"><span>Simular como</span><div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfSim"><option value="12" ${conf.sim === 12 ? 'selected' : ''}>Dezembro (layout de dez)</option><option value="1" ${conf.sim === 1 ? 'selected' : ''}>Janeiro (layout de jan)</option></select></div></div>` : ''}
+        ${temTeste ? `<div class="field"><span>Simular como</span><div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfSim"><option value="12" ${conf.sim === 12 ? 'selected' : ''}>Dezembro (layout de dez)</option><option value="1" ${conf.sim === 1 ? 'selected' : ''}>Janeiro (layout de jan)</option></select></div></div>` : ''}
         <div class="spacer"></div>
         <button class="btn" id="cfCsv" ${R.length ? '' : 'disabled'}>Conferência (CSV)</button>
-        <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>Gerar TXT${conf.mes ? ' — ' + X.nomeMes(conf.mes) : ''}</button>
+        <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>${cm ? 'Gerar TXTs (um por mês)' : 'Gerar TXT' + (conf.mes ? ' — ' + X.nomeMes(conf.mes) : '')}</button>
       </div>
-      ${conf.mes && !ehRecesso(conf.mes) ? '<div class="conf-teste"><b>MODO TESTE.</b> Estas fichas não são de dezembro/janeiro: o sistema trata os dias delas como se fossem do mês escolhido em “Simular como”, só para ver o cálculo funcionando. O TXT gerado assim <u>não vale</u> para o Oracle.</div>' : ''}
+      ${temTeste ? '<div class="conf-teste"><b>MODO TESTE.</b> Estas fichas não são de dezembro/janeiro: o sistema trata os dias delas como se fossem do mês escolhido em “Simular como”, só para ver o cálculo funcionando. O TXT gerado assim <u>não vale</u> para o Oracle.</div>' : ''}
       <p class="conf-status" id="cfStatus">${X.esc(conf.ocupado ? conf.status : conf.erroDias ? 'Erro ao ler as fichas: ' + conf.erroDias : '')}</p>
       ${!tudo ? '<div class="conf-vazio">Complete os itens marcados com <b>!</b> acima para o sistema calcular.</div>' : `
       <div class="conf-cards">
-        <div class="stat"><b>${ok.length}</b><span>servidor(es) no TXT</span></div>
+        <div class="stat"><b>${ok.length}</b><span>${cm ? 'lançamento(s) no TXT' : 'servidor(es) no TXT'}</span></div>
         <div class="stat"><b>${hm(tot('horasPec'))}</b><span>horas em pecúnia</span></div>
         <div class="stat"><b>${Folha.brl(Folha.arred(tot('valor'), 2))}</b><span>valor bruto</span></div>
         <div class="stat"><b>${Folha.brl(Folha.arred(tot('ir'), 2))}</b><span>IR</span></div>
@@ -174,25 +180,25 @@
         <label class="check"><input type="checkbox" id="cfSo" ${conf.soAvisos ? 'checked' : ''}> Só com aviso ou erro</label>
       </div>
       <div class="tablewrap"><table class="cf stack">
-        <thead><tr><th></th><th>Matrícula</th><th>Servidor(a)</th><th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
-        <tbody>${linhas.map(linhaConf).join('') || '<tr><td colspan="10" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
+        <thead><tr><th></th><th>Matrícula</th><th>Servidor(a)</th>${cm ? '<th>Mês</th>' : ''}<th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
+        <tbody>${linhas.map((r) => linhaConf(r, cm)).join('') || '<tr><td colspan="11" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
       </table></div>`}`;
   }
 
-  function linhaConf(r) {
-    const ab = conf.aberto.has(r.mat);
+  function linhaConf(r, cm) {
+    const chave = r.mat + '|' + r.mesRef, ab = conf.aberto.has(chave);
     const sit = r.erros.length ? '<span class="badge b-err">Erro</span>' : r.avisos.length ? `<span class="badge b-warn">${r.avisos.length} aviso(s)</span>` : r.semFicha ? '<span class="badge b-info">Sem ficha</span>' : '<span class="badge b-ok">OK</span>';
-    const det = ab ? `<tr class="det"><td colspan="10"><div class="cf-det">
+    const det = ab ? `<tr class="det"><td colspan="11"><div class="cf-det">
         ${[...r.erros.map((x) => `<p class="cf-e">⛔ ${X.esc(x)}</p>`), ...r.avisos.map((x) => `<p class="cf-a">⚠ ${X.esc(x)}</p>`)].join('')}
         ${r.dias.length ? `<table class="dias"><thead><tr><th>Data</th><th class="num">Trabalhado</th><th class="num">Válido</th><th>Modalidade</th></tr></thead><tbody>
           ${r.dias.map((d) => `<tr class="${d.foraEscala ? 'fora' : ''}"><td class="dt">${X.br(d.dia)}${d.foraEscala ? ' <span class="badge b-warn">fora da escala</span>' : ''}</td><td class="num">${hm(d.minutos)}</td><td class="num"><b>${hm(d.valido)}</b>${d.minutos > d.valido ? ' <span class="muted small">(+' + hm(d.minutos - d.valido) + ' excedente)</span>' : ''}</td>
-            <td><select class="cf-mod ${d.mod}" data-mat="${X.esc(r.mat)}" data-dia="${d.dia}"><option value="pec" ${d.mod === 'pec' ? 'selected' : ''}>Pecúnia</option><option value="comp" ${d.mod === 'comp' ? 'selected' : ''}>Compensação</option></select>${d.manual ? ' <span class="muted small">alterado</span>' : ''}</td></tr>`).join('')}
+            <td><select class="cf-mod ${d.mod}" data-mat="${X.esc(r.mat)}" data-mes="${r.mesRef}" data-dia="${d.dia}"><option value="pec" ${d.mod === 'pec' ? 'selected' : ''}>Pecúnia</option><option value="comp" ${d.mod === 'comp' ? 'selected' : ''}>Compensação</option></select>${d.manual ? ' <span class="muted small">alterado</span>' : ''}</td></tr>`).join('')}
           </tbody></table>` : ''}
         ${r.base != null ? `<p class="muted small">Teto do mês: ${hm(r.capMin)} · soma em pecúnia: ${hm(r.somaPecMin)} · compensação: ${hm(r.compMin)} · valor da hora: ${Folha.brl(r.vh)}</p>` : ''}
       </div></td></tr>` : '';
     return `<tr class="${r.erros.length ? 'cf-erro' : ''}">
-      <td class="chk"><button class="f-toggle sm ${ab ? 'on' : ''}" data-cfabrir="${X.esc(r.mat)}" title="Ver dias"><svg class="ico"><use href="#i-chev-r"/></svg></button></td>
-      <td data-l="Matrícula">${X.esc(r.mat)}</td><td class="nome">${X.esc(r.nome) || '<span class="muted">—</span>'}</td>
+      <td class="chk"><button class="f-toggle sm ${ab ? 'on' : ''}" data-cfabrir="${X.esc(chave)}" title="Ver dias"><svg class="ico"><use href="#i-chev-r"/></svg></button></td>
+      <td data-l="Matrícula">${X.esc(r.mat)}</td><td class="nome">${X.esc(r.nome) || '<span class="muted">—</span>'}</td>${cm ? `<td data-l="Mês">${X.nomeMes(r.mesRef)}</td>` : ''}
       <td class="num" data-l="Dias">${r.dias.length || '—'}</td><td class="num" data-l="Compensação">${r.dias.length ? r.dias.filter((d) => d.mod === 'comp').length : '—'}</td>
       <td class="num" data-l="Horas em pecúnia">${r.horasPec != null ? hm(r.horasPec) : '—'}</td><td class="num" data-l="Valor/hora">${r.vh != null ? cfmt(r.vh) : '—'}</td>
       <td class="num" data-l="Bruto"><b>${r.valor != null && r.base != null ? cfmt(r.valor) : '—'}</b></td><td class="num" data-l="IR">${r.valor != null && r.base != null ? cfmt(r.ir) : '—'}</td><td data-l="Situação">${sit}</td></tr>${det}`;
@@ -418,13 +424,18 @@
         if (t.closest('#cfTxt')) {
           const nEr = conf.res.filter((r) => r.erros.length && (r.dias.length || r.noPainel)).length;
           if (nEr && !confirm(`${nEr} servidor(es) com erro ficarão FORA do TXT. Gerar mesmo assim?`)) return;
-          const txt = Folha.gerarTxt(conf.res, conf.mes, conf.cfg, mesNum());
-          X.Txt.baixar(`recesso_${conf.mes}${ehRecesso(conf.mes) ? '' : '_TESTE'}.txt`, txt, true);
-          return X.toast(`TXT gerado: ${conf.res.filter((r) => !r.erros.length && r.valor > 0).length} servidor(es).`, 'ok');
+          let n = 0, gerados = 0;
+          for (const m of listaMeses()) {
+            const rs = conf.res.filter((r) => r.mesRef === m), qtd = rs.filter((r) => !r.erros.length && r.valor > 0).length;
+            if (!qtd) continue;
+            const txt = Folha.gerarTxt(rs, m, conf.cfg, numDe(m)), nome = `recesso_${m}${ehRecesso(m) ? '' : '_TESTE'}.txt`;
+            setTimeout(() => X.Txt.baixar(nome, txt, true), 450 * gerados++); n += qtd;
+          }
+          return n ? X.toast(gerados > 1 ? `${gerados} TXTs gerados (um por mês), ${n} lançamento(s).` : `TXT gerado: ${n} servidor(es).`, 'ok') : X.toast('Nada para gerar.', 'err');
         }
         if (t.closest('#cfCsv')) {
-          const L = ['matricula;servidor;dias;comp;horas_pecunia;valor_hora;bruto;ir;situacao'];
-          for (const r of conf.res) L.push([r.mat, r.nome, r.dias.length, r.dias.filter((d) => d.mod === 'comp').length, r.horasPec != null ? hm(r.horasPec) : '', String(r.vh ?? '').replace('.', ','), String(r.valor ?? '').replace('.', ','), String(r.ir ?? '').replace('.', ','), [...r.erros, ...r.avisos].join(' | ')].join(';'));
+          const L = ['mes;matricula;servidor;dias;comp;horas_pecunia;valor_hora;bruto;ir;situacao'];
+          for (const r of conf.res) L.push([r.mesRef, r.mat, r.nome, r.dias.length, r.dias.filter((d) => d.mod === 'comp').length, r.horasPec != null ? hm(r.horasPec) : '', String(r.vh ?? '').replace('.', ','), String(r.valor ?? '').replace('.', ','), String(r.ir ?? '').replace('.', ','), [...r.erros, ...r.avisos].join(' | ')].join(';'));
           return X.Txt.baixar(`conferencia_${conf.mes}.csv`, '﻿' + L.join('\r\n'));
         }
       });
@@ -437,7 +448,7 @@
         if (t.id === 'esSoDiv') { esc_.soDiv = t.checked; return rEscala(); }
         if (t.id === 'cfSo') { conf.soAvisos = t.checked; return rConf(); }
         if (t.classList.contains('cf-mod')) {
-          const r = conf.res.find((x) => x.mat === t.dataset.mat), d = r?.dias.find((x) => x.dia === t.dataset.dia);
+          const r = conf.res.find((x) => x.mat === t.dataset.mat && x.mesRef === t.dataset.mes), d = r?.dias.find((x) => x.dia === t.dataset.dia);
           if (d) { if (t.value === d.auto) conf.over.delete(`${t.dataset.mat}|${t.dataset.dia}`); else conf.over.set(`${t.dataset.mat}|${t.dataset.dia}`, t.value); }
           return rConf();
         }
