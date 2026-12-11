@@ -31,7 +31,7 @@ nav{display:flex;gap:8px;z-index:1}
 .user .dot{position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:#8aa0c8;border:2px solid #14367a}
 .user.on .dot{background:#34d17a}.user.off .dot{background:#ff6b63}
 
-main{max-width:1240px;margin:0 auto;padding:26px 28px 60px}
+main{max-width:1680px;margin:0 auto;padding:26px clamp(14px,2.4vw,44px) 60px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
 
 /* Hero de upload */
@@ -339,3 +339,119 @@ table.dias tfoot td{padding:10px 10px 4px;border-top:2px solid #cdd8ee;font-weig
   .f-num{order:3}.f-topo .acoes{margin-left:0;width:100%;justify-content:flex-end;order:4}
   .f-dias{padding:4px 8px 10px;overflow-x:auto}
 }
+
+/* ===== Conferência e cálculo (modelo) ===== */
+.vistas{display:flex;gap:8px;padding:14px 26px 0;flex-wrap:wrap}
+.vistas button{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:600;color:var(--muted);background:#f1f4f9;border:1px solid transparent;border-radius:10px;padding:9px 16px;cursor:pointer}
+.vistas button:hover{color:var(--ink);background:#e9eef7}
+.vistas button.on{background:#e8effc;color:var(--pri);border-color:#c9d9f7}
+.vistas em{font-style:normal;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:#ffe9d6;color:#b24500;border-radius:999px;padding:1px 8px}
+#vConf>.filters,#vConf>.conf-nota,#vConf>.conf-status,#vConf>.conf-vazio,#vConf>.conf-cards,#vConf>.conf-cfg{margin-left:26px;margin-right:26px}
+.conf-nota{display:flex;gap:10px;align-items:center;margin-top:16px;padding:10px 14px;background:#f4f7fc;border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:10px;font-size:13.5px;color:#33425f}
+.conf-nota .ico{color:var(--pri);flex:none}.conf-nota .btn{margin-left:auto;flex:none}
+.conf-status{min-height:1.2em;margin-top:8px;margin-bottom:0;font-size:13px;color:var(--muted)}
+.conf-vazio{margin-top:14px;margin-bottom:22px;padding:26px;text-align:center;color:#33425f;background:#f8fafd;border:1px dashed #c9d5ea;border-radius:12px;line-height:1.6}
+.conf-cards{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-top:10px}
+.conf-cards .stat b{font-size:19px}.conf-cards .stat.alerta{background:#fff8e8;border-color:#f3d79b}.conf-cards .stat.erro{background:#fdf0ef;border-color:#f0c4c0}
+table.cf thead th{white-space:nowrap}table.cf td.num,table.cf th.num{text-align:right;font-variant-numeric:tabular-nums}
+table.cf tr.cf-erro>td{background:#fdf6f5}
+.f-toggle.sm{width:26px;height:26px}.f-toggle.on{background:var(--pri);border-color:var(--pri);color:#fff}.f-toggle.on .ico{transform:rotate(90deg)}
+.cf-det{padding:8px 6px 12px}.cf-det p{margin:4px 0}.cf-e{color:var(--err);font-weight:600}.cf-a{color:var(--warn)}
+.cf-det table.dias{max-width:640px;margin-top:8px}
+.cf-det tr.fora>td{background:#fffaf0}
+select.cf-mod{width:auto;height:32px;padding:0 30px 0 10px;font-size:13px;font-weight:600;border-radius:8px}
+select.cf-mod.pec{color:var(--ok);border-color:#bfe3cc;background:#f3fbf6}select.cf-mod.comp{color:#7a4fb5;border-color:#d8c8ef;background:#f8f4fd}
+.conf-cfg{margin-top:20px;margin-bottom:24px;border:1px solid var(--line);border-radius:12px;background:#fafcff}
+.conf-cfg summary{cursor:pointer;padding:12px 16px;font-weight:600;color:#1d2c4d}
+.conf-cfg-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:0 16px 16px}
+.conf-cfg fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;background:#fff}
+.conf-cfg legend{font-weight:700;font-size:13px;color:var(--pri);padding:0 6px}
+.conf-cfg label{display:grid;gap:5px;font-size:13px;font-weight:600;color:#1d2c4d;margin-top:8px}
+.conf-cfg select{padding-left:12px}
+@media(max-width:1000px){.conf-cards{grid-template-columns:repeat(3,1fr)}.conf-cfg-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.conf-cards{grid-template-columns:repeat(2,1fr)}.vistas,#vConf>*{margin-left:16px!important;margin-right:16px!important}.conf-nota{flex-wrap:wrap}.conf-nota .btn{margin-left:0}}
+
+/* recuo dos filtros/resumo depois que as abas foram agrupadas em #vFichas */
+#vFichas>.filters,#vFichas>.info{padding-left:26px;padding-right:26px}
+@media(max-width:860px){#vFichas>.filters,#vFichas>.info{padding-left:16px;padding-right:16px}}
+/* passo a passo da Conferência */
+#vConf>.conf-passos{margin-left:26px;margin-right:26px}
+.conf-passos{list-style:none;padding:0;margin-top:16px;margin-bottom:22px;display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.conf-passos li{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;background:#f8fafd;border:1px solid var(--line);border-radius:12px}
+.conf-passos .n{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(180deg,#2a62cf,#143a7c);box-shadow:0 3px 0 #0a2150}
+.conf-passos li.ok{background:#f3fbf6;border-color:#bfe3cc}.conf-passos li.ok .n{background:linear-gradient(180deg,#27a35a,#157a3e);box-shadow:0 3px 0 #0e5a2d}
+.conf-passos b{display:block;color:#0b1b45}.conf-passos p{margin:3px 0 0;color:#3d4d6b;font-size:13.5px;line-height:1.5}
+@media(max-width:860px){.conf-passos{grid-template-columns:1fr}#vConf>.conf-passos{margin-left:16px;margin-right:16px}}
+.conf-teste{margin:12px 26px 0;padding:10px 14px;background:#fff6e6;border:1px solid #f3d79b;border-left:4px solid #e8890c;border-radius:10px;font-size:13.5px;color:#6b4300}
+@media(max-width:600px){.conf-teste{margin-left:16px;margin-right:16px}}
+
+/* ===== Recesso: escala, base, parâmetros ===== */
+#vEscala>*,#vBase>*,#vParam>*{margin-left:26px;margin-right:26px}
+.conf-req{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0;margin-top:14px;margin-bottom:0}
+.conf-req li{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#f8fafd}
+.conf-req li.ok{background:#f2faf5;border-color:#bfe3cb}.conf-req li.falta{background:#fff8e8;border-color:#f3d79b}
+.conf-req .mk{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:14px;background:#2e9e5b;color:#fff}
+.conf-req li.falta .mk{background:#d98a00}
+.conf-req div{display:grid;min-width:0}.conf-req small{color:var(--muted);font-size:12px}
+.conf-req .btn{margin-left:auto;flex:none}
+.rz-card{margin-top:14px;padding:16px;border:1px solid #c9d9f7;border-radius:12px;background:#f4f8ff}
+.rz-card h3{margin:0 0 10px;font-size:16px}
+.rz-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.rz-w2{grid-column:span 2}
+.rz-f{display:grid;gap:5px;font-size:13px;font-weight:600;color:#1d2c4d}
+.rz-f input,.rz-f select,.rz-fs textarea{font:inherit;font-weight:400;padding:9px 11px;border:1px solid #cdd7e8;border-radius:9px;background:#fff;min-width:0}
+.rz-bt{display:flex;gap:8px;margin-top:12px}
+.rz-wrap{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.rz-wrap.two{grid-template-columns:1fr 1fr;margin-bottom:26px}
+.rz-fs{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;background:#fff;display:grid;gap:10px;align-content:start;min-width:0}
+.rz-fs legend{font-weight:700;font-size:13px;color:var(--pri);padding:0 6px}
+.rz-fs textarea{width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;resize:vertical}
+.rz-fs p{margin:0}
+.esc-txt{max-width:280px;font-size:12.5px;color:#33425f}
+td.es-acoes{white-space:nowrap;text-align:right;display:table-cell}
+@media(max-width:1000px){.conf-req{grid-template-columns:repeat(2,1fr)}.rz-grid{grid-template-columns:repeat(2,1fr)}.rz-wrap,.rz-wrap.two{grid-template-columns:1fr}}
+@media(max-width:600px){#vEscala>*,#vBase>*,#vParam>*{margin-left:16px;margin-right:16px}.conf-req{grid-template-columns:1fr}.rz-grid{grid-template-columns:1fr}.rz-w2{grid-column:auto}}
+#cfQuem{padding:0;border-bottom:0;margin:0;gap:4px;background:#eef2f9;border-radius:10px;padding:4px}
+#cfQuem button{border:0;border-radius:8px;padding:7px 14px;margin:0}
+#cfQuem button.on{background:#fff;box-shadow:0 1px 3px rgba(20,40,90,.15);color:var(--pri)}
+#cfQuem b{margin-left:4px;font-size:12px;background:#dde6f6;border-radius:999px;padding:1px 8px}
+
+/* área maior e mais confortável */
+.esc-txt{max-width:420px;min-width:240px}
+#vEscala td:nth-child(3){white-space:nowrap}
+#vEscala td.es-acoes{width:1%}
+.field input[type=search],.field input[type=text]{font:inherit;padding:10px 12px;border:1px solid #cdd7e8;border-radius:10px;background:#fff;min-width:260px}
+.field input[type=search]:focus,.rz-f input:focus,.rz-f select:focus,.rz-fs textarea:focus{outline:2px solid #bcd0f7;border-color:var(--pri)}
+table.cf td,table.cf th{padding-top:12px;padding-bottom:12px}
+.tablewrap table{width:100%}
+.conf-cards{gap:14px}
+.conf-cards .stat{padding:16px 18px}
+
+/* ===== responsivo das telas do recesso ===== */
+@media(max-width:1100px){#vEscala .esc-txt{max-width:300px;min-width:180px}}
+@media(max-width:720px){
+  .vistas{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+  .vistas button{flex:none;padding:9px 14px;white-space:nowrap}
+  #vConf>*,#vEscala>*,#vBase>*,#vParam>*{margin-left:16px!important;margin-right:16px!important}
+  #vConf .filters,#vEscala .filters,#vBase .filters,#vParam .filters{padding-left:0;padding-right:0}
+  #vConf .filters .btn,#vEscala .filters .btn,#vBase .filters .btn,#vParam .filters .btn{flex:1 1 100%;justify-content:center}
+  #vConf .spacer,#vEscala .spacer,#vBase .spacer,#vParam .spacer{display:none}
+  .conf-nota{flex-wrap:wrap}
+  #cfQuem{width:100%;overflow-x:auto}#cfQuem button{flex:1;white-space:nowrap;padding:7px 10px}
+  .conf-cards,#vBase .conf-cards{grid-template-columns:repeat(2,1fr)!important}
+  .conf-req{grid-template-columns:1fr}
+  .field input[type=search],.field input[type=text]{min-width:0;width:100%}
+  table.cf.stack>tbody>tr{display:flex;flex-direction:column}
+  table.cf.stack>tbody>tr>td.nome{order:-1}
+  table.cf.stack>tbody>tr>td.chk{order:-2}
+  .esc-txt{max-width:none!important;min-width:0!important;text-align:right}
+  #vEscala td:nth-child(3){white-space:normal}
+  table.cf.stack>tbody>tr>td.es-acoes{width:auto}
+  .tablewrap table{width:100%}
+  .cf-det{padding:0}
+  table.dias{min-width:0}
+  .rz-card{padding:12px}
+  .rz-fs textarea{font-size:12px}
+}
+@media(max-width:720px){.vistas{margin-left:0!important;margin-right:0!important;padding-left:16px;padding-right:16px}}
+@media(min-width:721px){table.cf td.nome{min-width:210px}.tablewrap{-webkit-overflow-scrolling:touch}}

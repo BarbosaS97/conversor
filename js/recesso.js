@@ -1,0 +1,496 @@
+/* Módulo do recesso forense: Conferência, Escala, Base salarial e Parâmetros.
+   Tudo fica no banco (Supabase), só acessível com a sessão (token) de quem fez login. */
+(function (root) {
+  'use strict';
+  let X; // contexto vindo do app.js
+  const VISTAS = { fichas: 'vFichas', conf: 'vConf', escala: 'vEscala', base: 'vBase', param: 'vParam' };
+  const ehRecesso = (m) => m && (+m.slice(5, 7) === 12 || +m.slice(5, 7) === 1);
+
+  // dados do banco (cache da sessão)
+  const D = { param: null, escala: null, totais: null, baseSt: null, carregando: false, erro: '' };
+  const conf = { sim: 12, mes: '', regra: 'ultimos', over: new Map(), res: [], aberto: new Set(), soAvisos: false, quem: 'com', diasOk: false, ocupado: false, status: '', erroDias: '', plan: null };
+  const esc_ = { filtro: '', edit: null, limite: 100, soDiv: false, semPar: null };
+  const pz = { rascunho: null, sujo: false };
+  const bs = { status: '', ocupado: false };
+  let vista = 'fichas';
+
+  const cfmt = (v) => Folha.arred(v, 2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const hm = (m) => Folha.hm(m || 0);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  // número digitado pelo usuário: "1.234,56" ou "1234.56" ou "27,5"
+  const pn = (v) => { const s = String(v ?? '').trim(); if (!s) return NaN; const t = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s; return parseFloat(t); };
+  const pnum = (n) => String(n ?? '').replace('.', ',');
+
+  // ---------------- carga ----------------
+  async function carregar(forcar) {
+    if (D.carregando) return;
+    if (!forcar && D.param && D.escala && D.totais && D.baseSt) return;
+    D.carregando = true; D.erro = '';
+    try {
+      const t = X.getToken();
+      const [p, e, b] = await Promise.all([X.rpc('rf_param_obter', { p_token: t }), X.rpc('rf_escala_listar', { p_token: t }), X.rpc('rf_base_status', { p_token: t })]);
+      D.param = p; D.escala = e || []; D.baseSt = b;
+      D.totais = b && b.servidores ? await X.rpc('rf_base_totais', { p_token: t }) : [];
+      if (!pz.rascunho || !pz.sujo) pz.rascunho = clone(D.param?.dados || Folha.PARAM_PADRAO());
+    } catch (e) { D.erro = e.message || String(e); }
+    D.carregando = false;
+  }
+  const invalidar = () => { D.totais = null; conf.plan = null; };
+
+  function limpar() {   // sessão encerrada: nada fica na memória
+    if (!X) return;
+    D.param = D.escala = D.totais = D.baseSt = null; D.erro = ''; conf.plan = null; conf.res = []; conf.over.clear(); conf.aberto.clear(); conf.diasOk = false;
+    pz.rascunho = null; pz.sujo = false; esc_.edit = null;
+    Object.values(VISTAS).forEach((id) => { const e = X.$('#' + id); if (e && id !== 'vFichas') e.innerHTML = ''; });
+    mostrar('fichas');
+  }
+
+  function mostrar(v) {
+    vista = v;
+    document.querySelectorAll('#vistas button').forEach((b) => b.classList.toggle('on', b.dataset.vista === v));
+    for (const [k, id] of Object.entries(VISTAS)) X.$('#' + id).classList.toggle('hidden', k !== v);
+    if (v !== 'fichas') abrir(v);
+  }
+  async function abrir(v) {
+    const el = X.$('#' + VISTAS[v]); if (!D.param) el.innerHTML = '<p class="conf-status" style="margin:22px 26px">Carregando do banco...</p>';
+    await carregar(false);
+    if (v === 'conf' && !conf.diasOk && !conf.ocupado) await carregarDias();
+    render();
+  }
+  function render() {
+    if (vista === 'conf') rConf(); else if (vista === 'escala') rEscala(); else if (vista === 'base') rBase(); else if (vista === 'param') rParam();
+  }
+  const irPara = (v) => mostrar(v);
+
+  function avisoErro() {
+    return D.erro ? `<div class="conf-vazio"><b>Não consegui ler do banco.</b><br>${X.esc(D.erro)}<br><small>O arquivo <b>sql/folha.sql</b> já foi executado no Supabase?</small><br><button class="btn sm" data-act="recarregar" style="margin-top:10px">Tentar de novo</button></div>` : '';
+  }
+
+  // ---------------- fichas / dias ----------------
+  function fichasMap() {
+    const m = new Map();
+    for (const f of X.getHist()) {
+      const d = X.diasCache.get(f.id); if (!d) continue;
+      const mat = Folha.normMat(f.rf_servidores.matricula);
+      let e = m.get(mat); if (!e) { e = { nome: f.rf_servidores.nome, unidade: f.rf_servidores.unidade, dias: [] }; m.set(mat, e); }
+      for (const x of d) e.dias.push({ dia: x.dia, minutos: x.minutos || 0 });
+    }
+    return m;
+  }
+  function meses() {
+    const s = new Set();
+    for (const f of X.getHist()) for (const x of X.diasCache.get(f.id) || []) s.add(x.dia.slice(0, 7));
+    return [...s].sort().reverse();
+  }
+  async function carregarDias() {
+    const falta = X.getHist().filter((f) => !X.diasCache.has(f.id)); let feitos = 0; conf.ocupado = true; conf.erroDias = '';
+    rConf();
+    const fila = [...falta];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (fila.length) {
+        const f = fila.shift();
+        try { X.diasCache.set(f.id, await X.rpc('rf_dias', { p_token: X.getToken(), p_folha: f.id })); } catch (e) { conf.erroDias = e.message; fila.length = 0; }
+        conf.status = `Lendo os dias das fichas: ${++feitos} de ${falta.length}...`;
+        const el = X.$('#cfStatus'); if (el) el.textContent = conf.status;
+      }
+    }));
+    conf.ocupado = false; conf.diasOk = !conf.erroDias; conf.status = '';
+    const ms = meses(); if (!ms.includes(conf.mes)) conf.mes = ms[0] || '';
+  }
+  function aoAtualizar() { if (!X) return; conf.diasOk = false; if (vista === 'conf') abrir('conf'); }
+
+  // ---------------- CONFERÊNCIA ----------------
+  const mesNum = () => (ehRecesso(conf.mes) ? +conf.mes.slice(5, 7) : conf.sim);
+
+  function prontos() {
+    const p = D.param?.dados;
+    return [
+      { ok: !!(p && p.rubricas && p.rubricas.length), t: 'Parâmetros', d: p && p.rubricas ? `${p.rubricas.length} rubricas, divisor ${p.divisor}h, teto ${p.limiteH}h/mês` : 'não carregados', ir: 'param' },
+      { ok: !!(D.escala && D.escala.length), t: 'Escala do recesso', d: D.escala ? `${D.escala.length} servidor(es) na escala` : '—', ir: 'escala' },
+      { ok: !!(D.baseSt && D.baseSt.servidores), t: 'Base salarial', d: D.baseSt && D.baseSt.servidores ? `${D.baseSt.servidores} servidor(es) na base` : 'ainda não importada', ir: 'base' },
+      { ok: meses().length > 0, t: 'Fichas salvas', d: meses().length ? `${meses().length} mês(es) com fichas` : 'nenhuma ficha salva (aba Importar)', ir: 'fichas' },
+    ];
+  }
+  function montar() {
+    if (conf.plan) return conf.plan;
+    const dados = D.param.dados;
+    conf.plan = Folha.montarPlano(dados, D.escala, D.totais);
+    conf.cfg = Folha.cfgDe(dados);
+    return conf.plan;
+  }
+  function recalcular() {
+    conf.res = [];
+    const pr = prontos(); if (!pr[0].ok || !pr[1].ok || !pr[2].ok || !conf.mes) return;
+    montar();
+    conf.res = Folha.calcular(conf.plan, fichasMap(), { mes: conf.mes, mesNum: mesNum(), simulado: !ehRecesso(conf.mes), regra: conf.regra, over: conf.over, cfg: conf.cfg });
+  }
+
+  function rConf() {
+    const el = X.$('#vConf'); if (!el) return;
+    if (D.erro) { el.innerHTML = avisoErro(); return; }
+    if (!D.param) return;
+    const ms = meses(); if (!conf.mes) conf.mes = ms[0] || '';
+    recalcular();
+    const pr = prontos(), tudo = pr.every((x) => x.ok);
+    const R = conf.res, ok = R.filter((r) => !r.erros.length && r.valor > 0);
+    const nAv = R.filter((r) => r.avisos.length).length, nEr = R.filter((r) => r.erros.length).length, nSem = R.filter((r) => r.semFicha).length;
+    const tot = (k) => ok.reduce((a, r) => a + (r[k] || 0), 0);
+    const nCom = R.filter((r) => !r.semFicha).length;
+    const linhas = R.filter((r) => (conf.quem === 'todos' || (conf.quem === 'sem') === !!r.semFicha) && (!conf.soAvisos || r.avisos.length || r.erros.length));
+    el.innerHTML = `
+      <div class="conf-nota"><svg class="ico"><use href="#i-lock"/></svg><span><b>Confira antes de usar.</b> O sistema cruza as fichas com a escala, a base salarial e os parâmetros que estão no banco. Compare o primeiro TXT com o da planilha antes de subir no Oracle.</span></div>
+      <ol class="conf-req">${pr.map((x) => `<li class="${x.ok ? 'ok' : 'falta'}"><span class="mk">${x.ok ? '✓' : '!'}</span><div><b>${x.t}</b><small>${X.esc(x.d)}</small></div>${x.ok ? '' : `<button class="btn sm" data-ir="${x.ir}">${x.ir === 'fichas' ? 'Ir para Importar' : 'Preencher'}</button>`}</li>`).join('')}</ol>
+      <div class="filters">
+        <div class="field"><span>Mês de referência</span>
+          <div class="sel"><svg class="ico"><use href="#i-cal"/></svg><select id="cfMes">${ms.map((m) => `<option value="${m}" ${m === conf.mes ? 'selected' : ''}>${X.nomeMes(m)}${ehRecesso(m) ? ' — layout ' + (+m.slice(5) === 12 ? 'dezembro' : 'janeiro') : ' — só para teste'}</option>`).join('') || '<option>Sem fichas salvas</option>'}</select></div></div>
+        <div class="field"><span>Quais dias são compensação</span>
+          <div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfRegra">
+            <option value="ultimos" ${conf.regra === 'ultimos' ? 'selected' : ''}>Os últimos dias (provisório)</option>
+            <option value="primeiros" ${conf.regra === 'primeiros' ? 'selected' : ''}>Os primeiros dias</option>
+            <option value="menores" ${conf.regra === 'menores' ? 'selected' : ''}>Os dias de menor duração</option></select></div></div>
+        ${!ehRecesso(conf.mes) && conf.mes ? `<div class="field"><span>Simular como</span><div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfSim"><option value="12" ${conf.sim === 12 ? 'selected' : ''}>Dezembro (layout de dez)</option><option value="1" ${conf.sim === 1 ? 'selected' : ''}>Janeiro (layout de jan)</option></select></div></div>` : ''}
+        <div class="spacer"></div>
+        <button class="btn" id="cfCsv" ${R.length ? '' : 'disabled'}>Conferência (CSV)</button>
+        <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>Gerar TXT${conf.mes ? ' — ' + X.nomeMes(conf.mes) : ''}</button>
+      </div>
+      ${conf.mes && !ehRecesso(conf.mes) ? '<div class="conf-teste"><b>MODO TESTE.</b> Estas fichas não são de dezembro/janeiro: o sistema trata os dias delas como se fossem do mês escolhido em “Simular como”, só para ver o cálculo funcionando. O TXT gerado assim <u>não vale</u> para o Oracle.</div>' : ''}
+      <p class="conf-status" id="cfStatus">${X.esc(conf.ocupado ? conf.status : conf.erroDias ? 'Erro ao ler as fichas: ' + conf.erroDias : '')}</p>
+      ${!tudo ? '<div class="conf-vazio">Complete os itens marcados com <b>!</b> acima para o sistema calcular.</div>' : `
+      <div class="conf-cards">
+        <div class="stat"><b>${ok.length}</b><span>servidor(es) no TXT</span></div>
+        <div class="stat"><b>${hm(tot('horasPec'))}</b><span>horas em pecúnia</span></div>
+        <div class="stat"><b>${Folha.brl(Folha.arred(tot('valor'), 2))}</b><span>valor bruto</span></div>
+        <div class="stat"><b>${Folha.brl(Folha.arred(tot('ir'), 2))}</b><span>IR</span></div>
+        <div class="stat ${nAv ? 'alerta' : ''}"><b>${nAv}</b><span>com aviso</span></div>
+        <div class="stat ${nEr ? 'erro' : ''}"><b>${nEr}</b><span>com erro (fora do TXT)</span></div>
+      </div>
+      <div class="filters" style="padding-top:6px">
+        <div class="seg" id="cfQuem">
+          <button data-quem="com" class="${conf.quem === 'com' ? 'on' : ''}">Com ficha enviada <b>${nCom}</b></button>
+          <button data-quem="sem" class="${conf.quem === 'sem' ? 'on' : ''}">Ainda sem ficha <b>${nSem}</b></button>
+          <button data-quem="todos" class="${conf.quem === 'todos' ? 'on' : ''}">Todos <b>${R.length}</b></button>
+        </div>
+        <div class="spacer"></div>
+        <label class="check"><input type="checkbox" id="cfSo" ${conf.soAvisos ? 'checked' : ''}> Só com aviso ou erro</label>
+      </div>
+      <div class="tablewrap"><table class="cf stack">
+        <thead><tr><th></th><th>Matrícula</th><th>Servidor(a)</th><th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
+        <tbody>${linhas.map(linhaConf).join('') || '<tr><td colspan="10" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
+      </table></div>`}`;
+  }
+
+  function linhaConf(r) {
+    const ab = conf.aberto.has(r.mat);
+    const sit = r.erros.length ? '<span class="badge b-err">Erro</span>' : r.avisos.length ? `<span class="badge b-warn">${r.avisos.length} aviso(s)</span>` : r.semFicha ? '<span class="badge b-info">Sem ficha</span>' : '<span class="badge b-ok">OK</span>';
+    const det = ab ? `<tr class="det"><td colspan="10"><div class="cf-det">
+        ${[...r.erros.map((x) => `<p class="cf-e">⛔ ${X.esc(x)}</p>`), ...r.avisos.map((x) => `<p class="cf-a">⚠ ${X.esc(x)}</p>`)].join('')}
+        ${r.dias.length ? `<table class="dias"><thead><tr><th>Data</th><th class="num">Trabalhado</th><th class="num">Válido</th><th>Modalidade</th></tr></thead><tbody>
+          ${r.dias.map((d) => `<tr class="${d.foraEscala ? 'fora' : ''}"><td class="dt">${X.br(d.dia)}${d.foraEscala ? ' <span class="badge b-warn">fora da escala</span>' : ''}</td><td class="num">${hm(d.minutos)}</td><td class="num"><b>${hm(d.valido)}</b>${d.minutos > d.valido ? ' <span class="muted small">(+' + hm(d.minutos - d.valido) + ' excedente)</span>' : ''}</td>
+            <td><select class="cf-mod ${d.mod}" data-mat="${X.esc(r.mat)}" data-dia="${d.dia}"><option value="pec" ${d.mod === 'pec' ? 'selected' : ''}>Pecúnia</option><option value="comp" ${d.mod === 'comp' ? 'selected' : ''}>Compensação</option></select>${d.manual ? ' <span class="muted small">alterado</span>' : ''}</td></tr>`).join('')}
+          </tbody></table>` : ''}
+        ${r.base != null ? `<p class="muted small">Teto do mês: ${hm(r.capMin)} · soma em pecúnia: ${hm(r.somaPecMin)} · compensação: ${hm(r.compMin)} · valor da hora: ${Folha.brl(r.vh)}</p>` : ''}
+      </div></td></tr>` : '';
+    return `<tr class="${r.erros.length ? 'cf-erro' : ''}">
+      <td class="chk"><button class="f-toggle sm ${ab ? 'on' : ''}" data-cfabrir="${X.esc(r.mat)}" title="Ver dias"><svg class="ico"><use href="#i-chev-r"/></svg></button></td>
+      <td data-l="Matrícula">${X.esc(r.mat)}</td><td class="nome">${X.esc(r.nome) || '<span class="muted">—</span>'}</td>
+      <td class="num" data-l="Dias">${r.dias.length || '—'}</td><td class="num" data-l="Compensação">${r.dias.length ? r.dias.filter((d) => d.mod === 'comp').length : '—'}</td>
+      <td class="num" data-l="Horas em pecúnia">${r.horasPec != null ? hm(r.horasPec) : '—'}</td><td class="num" data-l="Valor/hora">${r.vh != null ? cfmt(r.vh) : '—'}</td>
+      <td class="num" data-l="Bruto"><b>${r.valor != null && r.base != null ? cfmt(r.valor) : '—'}</b></td><td class="num" data-l="IR">${r.valor != null && r.base != null ? cfmt(r.ir) : '—'}</td><td data-l="Situação">${sit}</td></tr>${det}`;
+  }
+
+  // ---------------- ESCALA ----------------
+  const CAMPOS_ESC = ['matricula', 'area', 'unidade', 'secao', 'escala_texto', 'comp_dez', 'pec_dez', 'comp_jan', 'pec_jan', 'he_previas', 'adicional'];
+  function rEscala() {
+    const el = X.$('#vEscala'); if (!el) return;
+    if (D.erro) { el.innerHTML = avisoErro(); return; }
+    if (!D.escala) return;
+    const nomes = new Map(); for (const f of X.getHist()) nomes.set(Folha.normMat(f.rf_servidores.matricula), f.rf_servidores.nome); for (const t of D.totais || []) if (t.nome) nomes.set(t.matricula, t.nome); for (const r of D.escala) if (r.nome) nomes.set(r.matricula, r.nome);
+    const f = esc_.filtro.trim().toUpperCase();
+    const todos = D.escala.filter((r) => !f || [r.matricula, nomes.get(r.matricula), r.unidade, r.area, r.secao].some((v) => String(v || '').toUpperCase().includes(f)));
+    const divs = new Map(D.escala.map((r) => [r.matricula, Folha.divPortaria(r)]));
+    const nDiv = [...divs.values()].filter((x) => x.length).length, nPort = D.escala.filter((r) => r.portaria_periodo).length;
+    const vis = esc_.soDiv ? todos.filter((r) => divs.get(r.matricula).length) : todos;
+    const lista = vis.slice(0, esc_.limite);
+    const e = esc_.edit;
+    el.innerHTML = `
+      <div class="conf-nota"><svg class="ico"><use href="#i-info"/></svg><span><b>Escala do recesso</b> (a aba “1. Painel Recesso” da planilha): quem trabalha, em quais dias e quantos dias são compensação ou pecúnia. Digite as datas como na planilha, por exemplo <code>21, 22 e 23/12/2026 e 04, 05 e 06/01/2027</code>.</span></div>
+      <div class="filters">
+        <div class="field"><span>Buscar</span><input type="search" id="esFiltro" value="${X.esc(esc_.filtro)}" placeholder="matrícula, nome ou unidade"></div>
+        <div class="spacer"></div>
+        <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Importar o Painel (aba 1)<input type="file" id="esArq" accept=".xlsx,.xlsm,.xls" hidden></label>
+        <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Importar a portaria (dias exatos)<input type="file" id="esPort" accept=".xlsx,.xlsm,.xls" hidden></label>
+        <button class="btn primary" data-act="esNovo">Adicionar servidor</button>
+      </div>
+      ${e ? formEsc(e) : ''}
+      ${esc_.semPar ? `<div class="conf-vazio" style="text-align:left"><b>Portaria: ${esc_.semPar.length} nome(s) sem correspondência na escala</b> (não foram gravados). Confira se o nome está escrito diferente ou se a pessoa falta na escala:<br>${esc_.semPar.map((x) => X.esc(x)).join(' · ')}<br><button class="btn sm" data-act="esFechaSem" style="margin-top:8px">Fechar aviso</button></div>` : ''}
+      <div class="filters" style="padding-top:4px"><label class="check"><input type="checkbox" id="esSoDiv" ${esc_.soDiv ? 'checked' : ''}> Mostrar só os que divergem da portaria</label>
+        <span class="muted small">${nPort ? `${nPort} com dias da portaria · <b style="color:#b24500">${nDiv} divergem do Painel</b>` : 'Portaria ainda não importada'}</span></div>
+      <p class="conf-status">${D.escala.length} servidor(es) na escala${f ? ` · ${todos.length} no filtro` : ''}${vis.length > lista.length ? ` · mostrando ${lista.length}` : ''}</p>
+      <div class="tablewrap"><table class="cf stack">
+        <thead><tr><th>Matrícula</th><th>Servidor(a)</th><th>Unidade</th><th>Escala</th><th class="num">Comp. dez</th><th class="num">Pec. dez</th><th class="num">Comp. jan</th><th class="num">Pec. jan</th><th>Adic.</th><th></th></tr></thead>
+        <tbody>${lista.map((r) => `<tr><td data-l="Matrícula">${X.esc(r.matricula)}</td><td class="nome">${X.esc(nomes.get(r.matricula) || '') || '<span class="muted">—</span>'}${divs.get(r.matricula).length ? ` <span class="badge b-warn" title="${X.esc('Diverge da portaria: ' + divs.get(r.matricula).join('; '))}">Diverge da portaria</span>` : ''}</td><td data-l="Unidade">${X.esc(r.unidade || '')}</td><td class="esc-txt" data-l="Escala">${X.esc(r.escala_texto || '')}${r.portaria_periodo ? `<br><small class="muted">Portaria: ${r.comp_datas ? 'compensação ' + X.esc(r.comp_datas.replace(/,/g, ', ')) : 'sem compensação'}</small>` : ''}</td>
+          <td class="num" data-l="Comp. dez">${r.comp_dez}</td><td class="num" data-l="Pec. dez">${r.pec_dez}</td><td class="num" data-l="Comp. jan">${r.comp_jan}</td><td class="num" data-l="Pec. jan">${r.pec_jan}</td><td data-l="Adicional">${r.adicional === '1.5x' ? '1,5x' : '2x'}</td>
+          <td class="es-acoes act"><button class="btn sm" data-esedit="${X.esc(r.matricula)}">Editar</button> <button class="btn sm danger" data-esdel="${X.esc(r.matricula)}" title="Excluir"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>`).join('') || '<tr><td colspan="10" class="vazio">Nenhum servidor na escala. Importe a aba 1 da planilha ou adicione manualmente.</td></tr>'}</tbody>
+      </table></div>
+      ${vis.length > lista.length ? '<div class="filters"><button class="btn" data-act="esMais">Mostrar mais</button></div>' : ''}`;
+  }
+  function formEsc(e) {
+    const inp = (k, rot, ex = '') => `<label class="rz-f ${ex}">${rot}<input type="text" data-es="${k}" value="${X.esc(e[k] ?? '')}"></label>`;
+    return `<div class="rz-card"><h3>${e._novo ? 'Adicionar servidor à escala' : 'Editar ' + X.esc(e.matricula)}</h3>
+      <div class="rz-grid">
+        <label class="rz-f">Matrícula<input type="text" data-es="matricula" value="${X.esc(e.matricula)}" ${e._novo ? '' : 'readonly'}></label>
+        ${inp('nome', 'Nome')}${inp('area', 'Área')}${inp('unidade', 'Unidade')}${inp('secao', 'Seção')}
+        <label class="rz-f rz-w2">Datas da escala<input type="text" data-es="escala_texto" value="${X.esc(e.escala_texto || '')}" placeholder="21, 22 e 23/12/2026 e 04, 05 e 06/01/2027"></label>
+        ${inp('comp_dez', 'Dias de compensação em dezembro')}${inp('pec_dez', 'Dias de pecúnia em dezembro')}
+        ${inp('comp_jan', 'Dias de compensação em janeiro')}${inp('pec_jan', 'Dias de pecúnia em janeiro')}
+        ${inp('he_previas', 'Horas extras prévias (desconta do teto de dez)')}
+        <label class="rz-f">Adicional<select data-es="adicional"><option value="2x" ${e.adicional !== '1.5x' ? 'selected' : ''}>2x (100%)</option><option value="1.5x" ${e.adicional === '1.5x' ? 'selected' : ''}>1,5x (50%)</option></select></label>
+      </div>
+      <div class="rz-bt"><button class="btn primary" data-act="esSalvar">Salvar</button><button class="btn" data-act="esCancelar">Cancelar</button></div></div>`;
+  }
+  function lerFormEsc() {
+    const o = {};
+    X.$('#vEscala').querySelectorAll('[data-es]').forEach((i) => { o[i.dataset.es] = i.value.trim(); });
+    for (const k of ['comp_dez', 'pec_dez', 'comp_jan', 'pec_jan']) { const n = pn(o[k] || '0'); o[k] = isNaN(n) ? 0 : Math.max(0, Math.round(n)); }
+    const h = pn(o.he_previas || '0'); o.he_previas = isNaN(h) ? 0 : Math.max(0, h);
+    o.matricula = Folha.normMat(o.matricula);
+    const ed = esc_.edit || {};
+    return { portaria_periodo: ed.portaria_periodo ?? null, comp_datas: ed.comp_datas ?? null, ...o };
+  }
+
+  // ---------------- BASE SALARIAL ----------------
+  function rBase() {
+    const el = X.$('#vBase'); if (!el) return;
+    if (D.erro) { el.innerHTML = avisoErro(); return; }
+    if (!D.baseSt) return;
+    const b = D.baseSt, tem = b.servidores > 0;
+    const quando = b.atualizado_em ? new Date(b.atualizado_em).toLocaleString('pt-BR') : '';
+    el.innerHTML = `
+      <div class="conf-nota"><svg class="ico"><use href="#i-lock"/></svg><span><b>Base salarial</b> (a aba “2. Base_Dados”): matrícula, rubrica e valor de cada servidor. Fica no banco e só é lida por quem fez login. O sistema soma as rubricas listadas em <b>Parâmetros</b> para achar a base da hora extra.</span></div>
+      <div class="conf-cards" style="grid-template-columns:repeat(3,1fr)">
+        <div class="stat"><b>${b.servidores}</b><span>servidor(es) na base</span></div>
+        <div class="stat"><b>${(b.linhas || 0).toLocaleString('pt-BR')}</b><span>linhas de rubrica</span></div>
+        <div class="stat"><b style="font-size:15px">${quando || '—'}</b><span>${b.arquivo ? X.esc(b.arquivo) : 'nunca importada'}${b.atualizado_por ? ' · por ' + X.esc(b.atualizado_por) : ''}</span></div>
+      </div>
+      <div class="filters">
+        <label class="btn ${tem ? '' : 'primary'}"><svg class="ico"><use href="#i-cloud"/></svg>${tem ? 'Substituir a base' : 'Importar a base'} (.xlsx ou .csv)<input type="file" id="bsArq" accept=".xlsx,.xlsm,.xls,.csv" hidden ${bs.ocupado ? 'disabled' : ''}></label>
+        <div class="spacer"></div>
+        ${tem ? '<button class="btn danger" data-act="bsLimpar"><svg class="ico"><use href="#i-trash"/></svg>Apagar a base</button>' : ''}
+      </div>
+      <p class="conf-status" id="bsStatus">${X.esc(bs.status)}</p>
+      <div class="conf-vazio" style="text-align:left">Importar de novo <b>substitui</b> a base inteira. A planilha precisa ter as colunas <b>MATRÍCULA</b>, <b>SERVIDOR</b> (opcional), <b>RUBRICA</b> e <b>VALOR</b>; a aba “2. Base_Dados” da planilha do recesso já está nesse formato.</div>`;
+  }
+  async function importarBase(arq) {
+    if (typeof XLSX === 'undefined') return X.toast('Biblioteca de planilhas (XLSX) não carregou. Verifique a internet.', 'err');
+    const st = (t) => { bs.status = t; const e = X.$('#bsStatus'); if (e) e.textContent = t; };
+    bs.ocupado = true; st('Lendo o arquivo...');
+    try {
+      const wb = Folha.abrirPlanilha(await arq.arrayBuffer(), XLSX);
+      const { linhas, aba } = Folha.importarBase(wb, XLSX);
+      if (!linhas.length) throw new Error('Nenhuma linha encontrada.');
+      const nMat = new Set(linhas.map((l) => l.matricula)).size;
+      if (D.baseSt && D.baseSt.servidores && !confirm(`Vai SUBSTITUIR a base atual (${D.baseSt.servidores} servidores) por ${nMat} servidores (${linhas.length} linhas, aba “${aba}”). Continuar?`)) { bs.ocupado = false; st(''); return; }
+      const T = 3000;
+      for (let i = 0; i < linhas.length; i += T) {
+        st(`Enviando para o banco: ${Math.min(i + T, linhas.length)} de ${linhas.length} linhas...`);
+        await X.rpc('rf_base_importar', { p_token: X.getToken(), p_linhas: linhas.slice(i, i + T), p_limpar: i === 0, p_arquivo: arq.name });
+      }
+      invalidar(); D.baseSt = null; await carregar(true);
+      st(`Pronto: ${nMat} servidores, ${linhas.length} linhas.`); X.toast('Base salarial importada.', 'ok');
+    } catch (e) { st('Erro: ' + e.message); X.toast('Não consegui importar a base: ' + e.message, 'err'); }
+    bs.ocupado = false; rBase();
+  }
+
+  // ---------------- PARÂMETROS ----------------
+  function rParam() {
+    const el = X.$('#vParam'); if (!el) return;
+    if (D.erro) { el.innerHTML = avisoErro(); return; }
+    if (!D.param || !pz.rascunho) return;
+    const p = pz.rascunho, meta = D.param;
+    const tabela = (p.tabelaIR || []).map((x) => `${x[0] == null ? 'acima' : pnum(x[0])}; ${pnum(+(x[1] * 100).toFixed(4))}; ${pnum(x[2])}`).join('\n');
+    const rubs = (p.rubricas || []).map((x) => `${x.codigo}; ${x.descricao || ''}`).join('\n');
+    const lay = (k, tit) => `<fieldset class="rz-fs"><legend>${tit}</legend>
+        <label class="rz-f">Rubrica das horas extras<input type="text" data-pz="${k}.rubHE" value="${X.esc(p[k].rubHE)}"></label>
+        <label class="rz-f">Rubrica do IR<input type="text" data-pz="${k}.rubIR" value="${X.esc(p[k].rubIR)}"></label>
+        <label class="rz-f">Cálculo do IR<select data-pz="${k}.ir"><option value="progressiva" ${p[k].ir === 'progressiva' ? 'selected' : ''}>Tabela progressiva (abaixo)</option><option value="fixa" ${p[k].ir === 'fixa' ? 'selected' : ''}>Alíquota fixa</option></select></label></fieldset>`;
+    el.innerHTML = `
+      <div class="conf-nota"><svg class="ico"><use href="#i-info"/></svg><span><b>Parâmetros</b> (a aba “5. Rubricas_HE” e as regras do cálculo). Qualquer pessoa com acesso pode alterar; fica registrado quem salvou por último${meta.atualizado_por ? ': <b>' + X.esc(meta.atualizado_por) + '</b>' + (meta.atualizado_em ? ' em ' + new Date(meta.atualizado_em).toLocaleString('pt-BR') : '') : ''}.</span></div>
+      <div class="filters">
+        <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Preencher a partir da planilha (aba 5)<input type="file" id="pzArq" accept=".xlsx,.xlsm,.xls" hidden></label>
+        <div class="spacer"></div>
+        <span class="muted small" id="pzSujo">${pz.sujo ? 'Alterações ainda não salvas' : ''}</span>
+        <button class="btn" data-act="pzDesfazer" ${pz.sujo ? '' : 'disabled'}>Descartar</button>
+        <button class="btn primary" data-act="pzSalvar"><svg class="ico"><use href="#i-save"/></svg>Salvar parâmetros</button>
+      </div>
+      <div class="rz-wrap">
+        <fieldset class="rz-fs"><legend>Cálculo da hora extra</legend>
+          <label class="rz-f">Divisor da hora (mensal)<input type="text" data-pz="divisor" value="${pnum(p.divisor)}"></label>
+          <label class="rz-f">Multiplicador “1,5x (50%)”<input type="text" data-pz="mult15" value="${pnum(p.mult15)}"></label>
+          <label class="rz-f">Multiplicador “2x (100%)”<input type="text" data-pz="mult2" value="${pnum(p.mult2)}"></label>
+          <label class="rz-f">Teto de horas extras por mês<input type="text" data-pz="limiteH" value="${pnum(p.limiteH)}"></label>
+          <label class="rz-f">Horas válidas por dia (limite)<input type="text" data-pz="autorizadaH" value="${pnum((p.autorizadaMin || 360) / 60)}"></label>
+          <label class="rz-f">IR — alíquota fixa (%)<input type="text" data-pz="aliquota" value="${pnum(+(p.aliquota * 100).toFixed(4))}"></label></fieldset>
+        ${lay('dez', 'Layout de dezembro (exercício anterior)')}${lay('jan', 'Layout de janeiro')}
+      </div>
+      <div class="rz-wrap two">
+        <fieldset class="rz-fs"><legend>Tabela progressiva do IR</legend>
+          <p class="muted small">Uma faixa por linha: <code>até R$ ; alíquota % ; dedução R$</code>. Na última faixa escreva <code>acima</code>.</p>
+          <textarea data-pz="tabelaIR" rows="8" spellcheck="false">${X.esc(tabela)}</textarea></fieldset>
+        <fieldset class="rz-fs"><legend>Rubricas que formam a base da hora extra (${(p.rubricas || []).length})</legend>
+          <p class="muted small">Uma por linha: <code>código ; descrição</code>. O sistema soma o valor destas rubricas de cada servidor na Base salarial. Código repetido conta duas vezes (como na planilha).</p>
+          <textarea data-pz="rubricas" rows="14" spellcheck="false">${X.esc(rubs)}</textarea></fieldset>
+      </div>`;
+  }
+  function lerCampoParam(t) {
+    const p = pz.rascunho, k = t.dataset.pz, v = t.value;
+    if (k === 'tabelaIR') {
+      p.tabelaIR = v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [a, b, c] = l.split(';').map((s) => s.trim());
+        return [/^(acima|inf|∞)?$/i.test(a) ? null : pn(a), pn(b) / 100, pn(c || '0') || 0];
+      });
+    } else if (k === 'rubricas') {
+      p.rubricas = v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf(';'); return i < 0 ? { codigo: l, descricao: '' } : { codigo: l.slice(0, i).trim(), descricao: l.slice(i + 1).trim() }; });
+    } else if (k.includes('.')) { const [a, b] = k.split('.'); p[a][b] = v.trim(); }
+    else if (k === 'autorizadaH') { const n = pn(v); if (!isNaN(n) && n > 0) p.autorizadaMin = Math.round(n * 60); }
+    else if (k === 'aliquota') { const n = pn(v); if (!isNaN(n)) p.aliquota = n / 100; }
+    else { const n = pn(v); if (!isNaN(n)) p[k] = n; }
+    pz.sujo = true; const s = X.$('#pzSujo'); if (s) s.textContent = 'Alterações ainda não salvas';
+    const b = X.$('#vParam [data-act="pzDesfazer"]'); if (b) b.disabled = false;
+  }
+  function validarParam(p) {
+    const err = [];
+    if (!(p.divisor > 0)) err.push('O divisor precisa ser maior que zero.');
+    if (!(p.limiteH > 0)) err.push('O teto de horas precisa ser maior que zero.');
+    if (!(p.mult15 > 0) || !(p.mult2 > 0)) err.push('Os multiplicadores precisam ser maiores que zero.');
+    if (!(p.aliquota >= 0 && p.aliquota < 1)) err.push('Alíquota fixa inválida (use, por exemplo, 27,5).');
+    for (const k of ['dez', 'jan']) if (!p[k].rubHE || !p[k].rubIR) err.push(`Informe as rubricas do layout de ${k === 'dez' ? 'dezembro' : 'janeiro'}.`);
+    if (!p.rubricas.length) err.push('A lista de rubricas da base está vazia.');
+    if ((p.tabelaIR || []).some((x) => (x[0] != null && isNaN(x[0])) || isNaN(x[1]) || isNaN(x[2]))) err.push('A tabela do IR tem uma linha inválida.');
+    else if (p.tabelaIR.length && p.tabelaIR[p.tabelaIR.length - 1][0] != null) err.push('A última faixa da tabela do IR deve ser “acima”.');
+    return err;
+  }
+
+  // ---------------- eventos ----------------
+  async function acao(a, alvo) {
+    try {
+      if (a === 'recarregar') { D.erro = ''; await carregar(true); return render(); }
+      if (a === 'esNovo') { esc_.edit = { _novo: true, matricula: '', adicional: '2x', comp_dez: 0, pec_dez: 0, comp_jan: 0, pec_jan: 0, he_previas: 0 }; return rEscala(); }
+      if (a === 'esFechaSem') { esc_.semPar = null; return rEscala(); }
+      if (a === 'esCancelar') { esc_.edit = null; return rEscala(); }
+      if (a === 'esMais') { esc_.limite += 200; return rEscala(); }
+      if (a === 'esSalvar') {
+        const o = lerFormEsc(); if (!o.matricula) return X.toast('Informe a matrícula.', 'err');
+        await X.rpc('rf_escala_salvar', { p_token: X.getToken(), p_linha: o });
+        D.escala = await X.rpc('rf_escala_listar', { p_token: X.getToken() }); conf.plan = null; esc_.edit = null; X.toast('Escala salva.', 'ok'); return rEscala();
+      }
+      if (a === 'bsLimpar') {
+        if (!confirm('Apagar TODA a base salarial do banco? Será preciso importar de novo.')) return;
+        await X.rpc('rf_base_limpar', { p_token: X.getToken() }); invalidar(); D.baseSt = null; await carregar(true); bs.status = ''; X.toast('Base apagada.', 'ok'); return rBase();
+      }
+      if (a === 'pzDesfazer') { pz.rascunho = clone(D.param.dados); pz.sujo = false; return rParam(); }
+      if (a === 'pzSalvar') {
+        document.activeElement?.blur?.();
+        const err = validarParam(pz.rascunho); if (err.length) return X.toast(err[0], 'err');
+        await X.rpc('rf_param_salvar', { p_token: X.getToken(), p_dados: pz.rascunho });
+        pz.sujo = false; invalidar(); D.param = null; await carregar(true); X.toast('Parâmetros salvos.', 'ok'); return rParam();
+      }
+    } catch (e) { X.toast(e.message || String(e), 'err'); }
+  }
+
+  function ligar() {
+    document.querySelectorAll('#vistas button').forEach((b) => b.addEventListener('click', () => mostrar(b.dataset.vista)));
+    for (const id of ['vConf', 'vEscala', 'vBase', 'vParam']) {
+      const el = X.$('#' + id);
+      el.addEventListener('click', async (e) => {
+        const t = e.target;
+        const ir = t.closest('[data-ir]'); if (ir) return irPara(ir.dataset.ir);
+        const a = t.closest('[data-act]'); if (a) return acao(a.dataset.act, a);
+        const qm = t.closest('[data-quem]'); if (qm) { conf.quem = qm.dataset.quem; return rConf(); }
+        const ab = t.closest('[data-cfabrir]'); if (ab) { const m = ab.dataset.cfabrir; conf.aberto.has(m) ? conf.aberto.delete(m) : conf.aberto.add(m); return rConf(); }
+        const ed = t.closest('[data-esedit]'); if (ed) { const r = D.escala.find((x) => x.matricula === ed.dataset.esedit); if (r) { esc_.edit = { ...r }; rEscala(); X.$('#vEscala').scrollIntoView({ block: 'start' }); } return; }
+        const dl = t.closest('[data-esdel]');
+        if (dl) {
+          if (!confirm(`Excluir ${dl.dataset.esdel} da escala?`)) return;
+          try { await X.rpc('rf_escala_excluir', { p_token: X.getToken(), p_matricula: dl.dataset.esdel }); D.escala = D.escala.filter((x) => x.matricula !== dl.dataset.esdel); conf.plan = null; X.toast('Removido da escala.', 'ok'); rEscala(); }
+          catch (er) { X.toast(er.message, 'err'); }
+          return;
+        }
+        if (t.closest('#cfTxt')) {
+          const nEr = conf.res.filter((r) => r.erros.length && (r.dias.length || r.noPainel)).length;
+          if (nEr && !confirm(`${nEr} servidor(es) com erro ficarão FORA do TXT. Gerar mesmo assim?`)) return;
+          const txt = Folha.gerarTxt(conf.res, conf.mes, conf.cfg, mesNum());
+          X.Txt.baixar(`recesso_${conf.mes}${ehRecesso(conf.mes) ? '' : '_TESTE'}.txt`, txt, true);
+          return X.toast(`TXT gerado: ${conf.res.filter((r) => !r.erros.length && r.valor > 0).length} servidor(es).`, 'ok');
+        }
+        if (t.closest('#cfCsv')) {
+          const L = ['matricula;servidor;dias;comp;horas_pecunia;valor_hora;bruto;ir;situacao'];
+          for (const r of conf.res) L.push([r.mat, r.nome, r.dias.length, r.dias.filter((d) => d.mod === 'comp').length, r.horasPec != null ? hm(r.horasPec) : '', String(r.vh ?? '').replace('.', ','), String(r.valor ?? '').replace('.', ','), String(r.ir ?? '').replace('.', ','), [...r.erros, ...r.avisos].join(' | ')].join(';'));
+          return X.Txt.baixar(`conferencia_${conf.mes}.csv`, '﻿' + L.join('\r\n'));
+        }
+      });
+      el.addEventListener('input', (e) => { if (e.target.id === 'esFiltro') { esc_.filtro = e.target.value; esc_.limite = 100; const p = e.target.selectionStart; rEscala(); const n = X.$('#esFiltro'); n.focus(); n.setSelectionRange(p, p); } });
+      el.addEventListener('change', async (e) => {
+        const t = e.target;
+        if (t.id === 'cfSim') { conf.sim = +t.value; conf.over.clear(); return rConf(); }
+        if (t.id === 'cfMes') { conf.mes = t.value; conf.over.clear(); conf.aberto.clear(); return rConf(); }
+        if (t.id === 'cfRegra') { conf.regra = t.value; conf.over.clear(); return rConf(); }
+        if (t.id === 'esSoDiv') { esc_.soDiv = t.checked; return rEscala(); }
+        if (t.id === 'cfSo') { conf.soAvisos = t.checked; return rConf(); }
+        if (t.classList.contains('cf-mod')) {
+          const r = conf.res.find((x) => x.mat === t.dataset.mat), d = r?.dias.find((x) => x.dia === t.dataset.dia);
+          if (d) { if (t.value === d.auto) conf.over.delete(`${t.dataset.mat}|${t.dataset.dia}`); else conf.over.set(`${t.dataset.mat}|${t.dataset.dia}`, t.value); }
+          return rConf();
+        }
+        if (t.dataset.pz) return lerCampoParam(t);
+        if (t.id === 'bsArq') { const f = t.files[0]; t.value = ''; return f && importarBase(f); }
+        if (t.id === 'pzArq') {
+          const f = t.files[0]; t.value = ''; if (!f) return;
+          try {
+            if (typeof XLSX === 'undefined') throw new Error('Biblioteca de planilhas (XLSX) não carregou.');
+            const novo = Folha.importarParametros(Folha.abrirPlanilha(await f.arrayBuffer(), XLSX), XLSX);
+            const p = pz.rascunho; Object.assign(p, { divisor: novo.divisor, mult15: novo.mult15, mult2: novo.mult2, limiteH: novo.limiteH, aliquota: novo.aliquota, rubricas: novo.rubricas });
+            pz.sujo = true; rParam(); X.toast(`Lido da planilha: ${novo.rubricas.length} rubricas. Confira e clique em Salvar.`, 'ok');
+          } catch (er) { X.toast('Não consegui ler: ' + er.message, 'err'); }
+          return;
+        }
+        if (t.id === 'esPort') {
+          const f = t.files[0]; t.value = ''; if (!f) return;
+          try {
+            if (typeof XLSX === 'undefined') throw new Error('Biblioteca de planilhas (XLSX) não carregou.');
+            const itens = Folha.importarPortaria(Folha.abrirPlanilha(await f.arrayBuffer(), XLSX), XLSX);
+            if (!itens.length) throw new Error('Nenhum servidor encontrado na planilha.');
+            const nomes = new Map();
+            for (const fi of X.getHist()) nomes.set(Folha.normMat(fi.rf_servidores.matricula), fi.rf_servidores.nome);
+            for (const tt of D.totais || []) if (tt.nome) nomes.set(tt.matricula, tt.nome);
+            for (const r of D.escala) if (r.nome) nomes.set(r.matricula, r.nome);
+            const emEscala = new Set(D.escala.map((r) => r.matricula));
+            for (const k of [...nomes.keys()]) if (!emEscala.has(k)) nomes.delete(k);
+            const c = Folha.casarNomes(itens, nomes);
+            if (!c.pares.length) throw new Error('Nenhum nome casou. Importe o Painel (aba 1) de novo para trazer os nomes e tente outra vez.');
+            const aprox = c.pares.filter((x) => x.aprox).length;
+            if (!confirm(`Portaria: ${itens.length} servidor(es) lidos.\n${c.pares.length} casaram com a escala${aprox ? ` (${aprox} com nome aproximado, por causa de acento perdido)` : ''}.\n${c.sem.length + c.ambiguos.length} sem correspondência.\n\nGravar os dias exatos de pecúnia e compensação?`)) return;
+            await X.rpc('rf_escala_portaria', { p_token: X.getToken(), p_linhas: c.pares.map((x) => ({ matricula: x.matricula, periodo: x.item.periodo, comp: x.item.comp })) });
+            D.escala = await X.rpc('rf_escala_listar', { p_token: X.getToken() }); conf.plan = null;
+            esc_.semPar = [...c.sem, ...c.ambiguos].map((x) => x.nome); if (!esc_.semPar.length) esc_.semPar = null;
+            esc_.soDiv = false; X.toast(`Portaria gravada para ${c.pares.length} servidor(es).`, 'ok'); rEscala();
+          } catch (er) { X.toast('Não consegui importar a portaria: ' + er.message, 'err'); }
+          return;
+        }
+        if (t.id === 'esArq') {
+          const f = t.files[0]; t.value = ''; if (!f) return;
+          try {
+            if (typeof XLSX === 'undefined') throw new Error('Biblioteca de planilhas (XLSX) não carregou.');
+            const linhas = Folha.importarEscala(Folha.abrirPlanilha(await f.arrayBuffer(), XLSX), XLSX);
+            if (!linhas.length) throw new Error('Nenhum servidor encontrado na aba 1.');
+            const rep = linhas.filter((l) => l.repetida).length;
+            if (!confirm(`Importar ${linhas.length} servidor(es) da planilha? Isso SUBSTITUI a escala atual (${D.escala.length}).${rep ? `\n\n${rep} matrícula(s) apareciam repetidas na planilha e foram unidas em uma só.` : ''}`)) return;
+            const n = await X.rpc('rf_escala_substituir', { p_token: X.getToken(), p_linhas: linhas.map(({ repetida, ...r }) => r) });
+            D.escala = await X.rpc('rf_escala_listar', { p_token: X.getToken() }); conf.plan = null; X.toast(`Escala importada: ${n} servidor(es).`, 'ok'); rEscala();
+          } catch (er) { X.toast('Não consegui importar a escala: ' + er.message, 'err'); }
+        }
+      });
+    }
+  }
+
+  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar };
+})(window);

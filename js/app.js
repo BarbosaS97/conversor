@@ -219,6 +219,7 @@
     preencherSelect($('#fEnvio'), 'Todas as datas', envios.map((d) => [d, br(d)]));
     renderServidores();
     if (modalId) renderModal();
+    Recesso.aoAtualizar();
   }
 
   function filtrado(ignorarAba) {
@@ -501,7 +502,7 @@
   function semSessao(msg, tipo) {
     token = null; clearTimeout(idleT);
     ['rf_token', 'rf_nome', 'rf_mat'].forEach((k) => sessionStorage.removeItem(k));
-    hist = []; histSel.clear(); gate.etapa = 'matricula';
+    hist = []; histSel.clear(); gate.etapa = 'matricula'; Recesso.limpar();
     gate.aviso = msg ? { msg, tipo: tipo || 'info' } : null;
     if (!$('#tab-servidores').classList.contains('hidden')) mostrarGate();
   }
@@ -741,5 +742,10 @@
     $('#btnEngrenagem').title = error ? 'Autorizações — sem conexão com o banco' : 'Autorizações (administrador)';
     if (error) toast('Banco não respondeu: ' + error.message + ' (o sql/acesso.sql já foi executado?)');
   });
+
+
+  // ---------- Recesso (Conferência, Escala, Base salarial, Parâmetros) ----------
+  Recesso.init({ $, rpc, toast, esc, br, nomeMes, Txt, diasCache, getToken: () => token, getHist: () => hist });
+
 
 })();
