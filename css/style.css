@@ -478,3 +478,22 @@ table.cf td,table.cf th{padding-top:12px;padding-bottom:12px}
 #vConf>.conf-req,#vConf>.conf-teste{margin-left:26px;margin-right:26px}
 #vConf>.conf-req{margin-bottom:4px}
 @media(max-width:720px){#vConf>.conf-req,#vConf>.conf-teste{margin-left:16px;margin-right:16px}}
+
+/* ===== edição da base salarial ===== */
+.bs-busca{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:6px}
+.bs-busca .field{flex:1;max-width:520px}
+.bs-lista{list-style:none;padding:0;margin-top:8px;margin-bottom:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bs-lista li+li{border-top:1px solid var(--line)}
+.bs-lista button{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#fff;border:0;padding:10px 14px;font:inherit;cursor:pointer}
+.bs-lista button:hover{background:#eef3fd}
+.bs-lista span{flex:1;min-width:0}.bs-lista em{font-style:normal;color:var(--muted);font-size:13px;white-space:nowrap}
+#vBase .rz-card{margin-bottom:8px}
+.bs-rubs{margin-top:14px;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff;padding:4px 10px}
+.bs-r{display:grid;grid-template-columns:130px minmax(0,1fr) 150px 44px;gap:10px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line)}
+.bs-r input{font:inherit;padding:7px 9px;border:1px solid #cdd7e8;border-radius:8px;min-width:0}
+.bs-r input[data-k=valor]{text-align:right}
+.bs-cab{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase}
+.bs-desc{font-size:13px;min-width:0}
+.bs-total{margin:12px 0 0;font-size:14px}
+.rz-bt{flex-wrap:wrap}.rz-bt .spacer{flex:1}
+@media(max-width:720px){.bs-r{grid-template-columns:1fr 1fr 44px}.bs-r .bs-desc{grid-column:1/-1;order:-1}.bs-cab{display:none}.bs-lista button{flex-wrap:wrap}}

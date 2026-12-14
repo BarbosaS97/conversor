@@ -137,7 +137,7 @@
     const n = items.filter((i) => i.sel && validas(i)).length;
     $('#resumo').textContent = `${items.length} arquivo(s) · ${hm(tot)} no total · ${n} selecionado(s)`;
     $('#selTodos').checked = items.length > 0 && items.every((i) => i.sel);
-    $('#btnTxt span').textContent = n ? `Exportar TXT (${n})` : 'Exportar TXT';
+    $('#btnTxt span').textContent = n ? `Exportar batidas (${n})` : 'Exportar batidas';
     const nSalvar = items.filter((i) => i.sel && validas(i) && i.status !== 'salvo' && i.status !== 'duplicado').length;
     if (!$('#btnSalvar').classList.contains('loading')) $('#btnSalvar span').textContent = nSalvar ? `Salvar no banco (${nSalvar})` : 'Salvar no banco';
   }
@@ -357,24 +357,25 @@
   }
 
   // ----- exportação -----
+  // TXT de pagamento, no mesmo layout da aba Conferência (um arquivo por mês).
   async function baixarFichas(ids) {
     if (!ids.length) return toast('Nada para exportar.');
-    const nome = `folhas_${new Date().toISOString().slice(0, 10)}.txt`;
-    let folhas;
-    try { folhas = await rpc('rf_exportar', { p_token: token, p_ids: ids, p_nome: nome }); }
-    catch (err) { return toast('Erro: ' + err.message); }
-    const conv = folhas.map((f) => ({
-      ...f.rf_servidores, periodo_inicio: f.periodo_inicio, periodo_fim: f.periodo_fim,
-      dias: f.rf_folha_dias.map((d) => ({ data: d.dia, tipo: d.tipo, batidas: d.batidas, minutos: d.minutos })),
-    }));
-    Txt.baixar(nome, Txt.gerarTxt(conv), true);
-    // fichas novas passam a "exportadas"
-    const novas = hist.filter((f) => ids.includes(f.id) && !f.exportada_em).map((f) => f.id);
-    if (novas.length) {
-      try { await rpc('rf_marcar', { p_token: token, p_ids: novas, p_exportada: true }); }
-      catch (err) { return toast('TXT gerado, mas não consegui marcar como exportada: ' + err.message); }
-      toast(`${novas.length} ficha(s) movida(s) para "Já exportadas".`); histSel.clear(); carregarHistorico();
-    }
+    let r;
+    try { toast('Calculando...'); r = await Recesso.exportarPagamento(ids); }
+    catch (err) { return toast('Não consegui gerar o TXT: ' + err.message, 'err'); }
+    if (r.comErro.length && !confirm(`Ficarão FORA do TXT:\n\n${r.comErro.slice(0, 12).map((x) => `${x.mat} ${x.nome}: ${x.msg}`).join('\n')}${r.comErro.length > 12 ? `\n... e mais ${r.comErro.length - 12}` : ''}\n\nGerar assim mesmo?`)) return;
+    if (!r.arquivos.length) return toast('Nenhum pagamento a lançar: só compensação, sem horas em pecúnia ou fora do TXT.', 'err');
+    r.arquivos.forEach((a, i) => setTimeout(() => Txt.baixar(a.nome, a.txt, true), 450 * i));
+    const fora = new Set(r.comErro.map((x) => x.mat));
+    const feitas = hist.filter((f) => ids.includes(f.id) && !fora.has(Folha.normMat(f.rf_servidores.matricula)));
+    const aviso = `TXT gerado (${r.arquivos.map((a) => a.nome).join(', ')})${r.teste ? ' — MODO TESTE, não vale para o Oracle' : ''}.`;
+    const novas = feitas.filter((f) => !f.exportada_em).map((f) => f.id);
+    try {
+      await rpc('rf_exportar', { p_token: token, p_ids: feitas.map((f) => f.id), p_nome: r.arquivos.map((a) => a.nome).join(', ') });   // registra a exportação
+      if (novas.length) await rpc('rf_marcar', { p_token: token, p_ids: novas, p_exportada: true });
+    } catch (err) { return toast('TXT gerado, mas não consegui marcar como exportada: ' + err.message, 'err'); }
+    toast(aviso, 'ok');
+    if (novas.length) { histSel.clear(); carregarHistorico(); }
   }
 
   $('#btnHistTxt').addEventListener('click', () => {

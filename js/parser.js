@@ -96,13 +96,16 @@
     if (tr) r.total_min = parseInt(tr[2], 10);
     else r.avisos.push('Total "Trabalhou" não encontrado.');
 
-    const ex = valorApos(rows, /^HORAS EXCEDENTES/).match(/(\d+):(\d{2})/);
-    if (ex) r.excedente_min = hmToMin(ex[0]);
-    else r.avisos.push('Horas excedentes não encontradas.');
+    // O total pode vir em "HORAS TRABALHADAS" ou em "HORAS EXCEDENTES" (varia conforme a ficha): vale qualquer um dos dois.
+    const campo = (re) => { const h = valorApos(rows, re).match(/(\d+):(\d{2})/); return h ? hmToMin(h[0]) : null; };
+    const trab = campo(/^HORAS TRABALHADAS/), exc = campo(/^HORAS EXCEDENTES/);
+    r.excedente_min = exc;
+    if (trab == null && exc == null) r.avisos.push('Quadro de resumo de horas não encontrado.');
 
     const soma = r.dias.reduce((a, x) => a + x.minutos, 0);
     if (r.total_min != null && soma !== r.total_min) r.avisos.push(`Soma dos dias (${minToHm(soma)}) difere do total (${minToHm(r.total_min)}).`);
-    if (r.total_min != null && r.excedente_min != null && r.total_min !== r.excedente_min) r.avisos.push('Total trabalhado difere das horas excedentes.');
+    const ref = r.total_min != null ? r.total_min : soma;
+    if ((trab != null || exc != null) && trab !== ref && exc !== ref) r.avisos.push('Total dos dias não bate com "Horas trabalhadas" nem com "Horas excedentes".');
     return r;
   }
 

@@ -11,7 +11,7 @@
   const conf = { sim: 12, mes: '', regra: 'ultimos', over: new Map(), res: [], aberto: new Set(), soAvisos: false, quem: 'com', diasOk: false, ocupado: false, status: '', erroDias: '', plan: null };
   const esc_ = { filtro: '', edit: null, limite: 100, soDiv: false, semPar: null };
   const pz = { rascunho: null, sujo: false };
-  const bs = { status: '', ocupado: false };
+  const bs = { status: '', ocupado: false, q: '', edit: null };
   let vista = 'fichas';
 
   const cfmt = (v) => Folha.arred(v, 2).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -40,7 +40,7 @@
   function limpar() {   // sessão encerrada: nada fica na memória
     if (!X) return;
     D.param = D.escala = D.totais = D.baseSt = null; D.erro = ''; conf.plan = null; conf.res = []; conf.over.clear(); conf.aberto.clear(); conf.diasOk = false;
-    pz.rascunho = null; pz.sujo = false; esc_.edit = null;
+    pz.rascunho = null; pz.sujo = false; esc_.edit = null; bs.edit = null; bs.q = '';
     Object.values(VISTAS).forEach((id) => { const e = X.$('#' + id); if (e && id !== 'vFichas') e.innerHTML = ''; });
     mostrar('fichas');
   }
@@ -95,7 +95,7 @@
       }
     }));
     conf.ocupado = false; conf.diasOk = !conf.erroDias; conf.status = '';
-    const ms = meses(); if (!ms.includes(conf.mes)) conf.mes = ms[0] || '';
+    const ms = meses(); if (conf.mes !== TODOS && !ms.includes(conf.mes)) conf.mes = ms[0] || '';
   }
   function aoAtualizar() { if (!X) return; conf.diasOk = false; if (vista === 'conf') abrir('conf'); }
 
@@ -284,8 +284,58 @@
         ${tem ? '<button class="btn danger" data-act="bsLimpar"><svg class="ico"><use href="#i-trash"/></svg>Apagar a base</button>' : ''}
       </div>
       <p class="conf-status" id="bsStatus">${X.esc(bs.status)}</p>
-      <div class="conf-vazio" style="text-align:left">Importar de novo <b>substitui</b> a base inteira. A planilha precisa ter as colunas <b>MATRÍCULA</b>, <b>SERVIDOR</b> (opcional), <b>RUBRICA</b> e <b>VALOR</b>; a aba “2. Base_Dados” da planilha do recesso já está nesse formato.</div>`;
+      <div class="bs-busca">
+        <div class="field"><span>Ver ou editar um servidor</span><input type="search" id="bsQ" value="${X.esc(bs.q)}" placeholder="digite a matrícula ou o nome" autocomplete="off"></div>
+        <button class="btn" data-act="bsNovo">Adicionar servidor</button>
+      </div>
+      <div id="bsRes">${resultadosBase()}</div>
+      ${bs.edit ? formBase() : ''}
+      <div class="conf-vazio" style="text-align:left">Importar de novo <b>substitui</b> a base inteira, inclusive o que foi editado aqui. A planilha precisa ter as colunas <b>MATRÍCULA</b>, <b>SERVIDOR</b> (opcional), <b>RUBRICA</b> e <b>VALOR</b>; a aba “2. Base_Dados” da planilha do recesso já está nesse formato.</div>`;
   }
+  function resultadosBase() {
+    const q = bs.q.trim().toUpperCase(); if (q.length < 2) return '';
+    const achados = (D.totais || []).filter((t) => String(t.matricula).includes(q) || String(t.nome || '').toUpperCase().includes(q));
+    if (!achados.length) return '<p class="conf-status">Ninguém encontrado.</p>';
+    return `<ul class="bs-lista">${achados.slice(0, 8).map((t) => `<li><button data-bsed="${X.esc(t.matricula)}"><b>${X.esc(t.matricula)}</b><span>${X.esc(t.nome || '—')}</span><em>base ${Folha.brl(+t.total)}</em></button></li>`).join('')}</ul>${achados.length > 8 ? `<p class="conf-status">Mais ${achados.length - 8}: digite mais letras.</p>` : ''}`;
+  }
+  const rubricasCalculo = () => D.param?.dados?.rubricas || [];
+  // soma das rubricas da lista de Parâmetros (código repetido na lista conta de novo, como no cálculo)
+  function totalEdit() {
+    const v = new Map(); for (const l of bs.edit.linhas) { const n = pn(l.valor); if (!isNaN(n)) v.set(l.rubrica.trim(), (v.get(l.rubrica.trim()) || 0) + n); }
+    return Folha.arred(rubricasCalculo().reduce((a, r) => a + (v.get(r.codigo) || 0), 0), 2);
+  }
+  function resumoEdit() {
+    const t = totalEdit(), p = D.param.dados;
+    return `Base da hora extra: <b>${Folha.brl(t)}</b> · valor da hora (2x): <b>${Folha.brl(Folha.arred(t / p.divisor * p.mult2, 4))}</b>`;
+  }
+  function formBase() {
+    const e = bs.edit, desc = new Map(rubricasCalculo().map((r) => [r.codigo, r.descricao]));
+    return `<div class="rz-card" id="bsForm"><h3>${e.novo ? 'Adicionar servidor à base' : X.esc(e.mat) + ' — ' + X.esc(e.nome || '')}</h3>
+      <div class="rz-grid">
+        <label class="rz-f">Matrícula<input type="text" data-bs="mat" value="${X.esc(e.mat)}" ${e.novo ? '' : 'readonly'}></label>
+        <label class="rz-f rz-w2">Nome<input type="text" data-bs="nome" value="${X.esc(e.nome)}"></label>
+      </div>
+      <datalist id="bsRubs">${rubricasCalculo().map((r) => `<option value="${X.esc(r.codigo)}">${X.esc(r.descricao)}</option>`).join('')}</datalist>
+      <div class="bs-rubs">
+        <div class="bs-r bs-cab"><span>Rubrica</span><span>Descrição</span><span>Valor (R$)</span><span></span></div>
+        ${e.linhas.map((l, i) => `<div class="bs-r"><input type="text" list="bsRubs" data-bsr="${i}" data-k="rubrica" value="${X.esc(l.rubrica)}" placeholder="código">
+          <span class="bs-desc">${desc.has(l.rubrica) ? X.esc(desc.get(l.rubrica)) : '<span class="muted">não entra no cálculo</span>'}</span>
+          <input type="text" inputmode="decimal" data-bsr="${i}" data-k="valor" value="${X.esc(l.valor)}">
+          <button class="btn sm danger" data-bsrem="${i}" title="Tirar rubrica"><svg class="ico"><use href="#i-trash"/></svg></button></div>`).join('') || '<p class="muted small">Sem rubricas.</p>'}
+      </div>
+      <p class="bs-total" id="bsTotal">${resumoEdit()}</p>
+      <div class="rz-bt"><button class="btn primary" data-act="bsSalvar">Salvar</button><button class="btn" data-act="bsAdd">Adicionar rubrica</button><button class="btn" data-act="bsCancelar">Cancelar</button>
+        ${e.novo ? '' : '<span class="spacer"></span><button class="btn danger" data-act="bsExcluir">Excluir da base</button>'}</div></div>`;
+  }
+  async function abrirServidor(mat) {
+    try {
+      const r = await X.rpc('rf_base_servidor', { p_token: X.getToken(), p_matricula: mat });
+      bs.edit = { novo: false, mat, nome: r.nome || '', linhas: (r.linhas || []).map((l) => ({ rubrica: String(l.rubrica), valor: (+l.valor).toFixed(2).replace('.', ',') })) };
+      rBase(); X.$('#bsForm').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (e) { X.toast('Não consegui abrir: ' + e.message, 'err'); }
+  }
+  async function recarregarBase() { invalidar(); D.baseSt = null; await carregar(true); rBase(); }
+
   async function importarBase(arq) {
     if (typeof XLSX === 'undefined') return X.toast('Biblioteca de planilhas (XLSX) não carregou. Verifique a internet.', 'err');
     const st = (t) => { bs.status = t; const e = X.$('#bsStatus'); if (e) e.textContent = t; };
@@ -389,6 +439,23 @@
         await X.rpc('rf_escala_salvar', { p_token: X.getToken(), p_linha: o });
         D.escala = await X.rpc('rf_escala_listar', { p_token: X.getToken() }); conf.plan = null; esc_.edit = null; X.toast('Escala salva.', 'ok'); return rEscala();
       }
+      if (a === 'bsNovo') { bs.edit = { novo: true, mat: '', nome: '', linhas: [{ rubrica: '', valor: '' }] }; return rBase(); }
+      if (a === 'bsCancelar') { bs.edit = null; return rBase(); }
+      if (a === 'bsAdd') { bs.edit.linhas.push({ rubrica: '', valor: '' }); return rBase(); }
+      if (a === 'bsSalvar') {
+        const e = bs.edit, mat = Folha.normMat(e.mat);
+        if (!mat) return X.toast('Informe a matrícula.', 'err');
+        if (e.novo && (D.totais || []).some((t) => t.matricula === mat)) return X.toast('Essa matrícula já está na base: busque por ela para editar.', 'err');
+        const linhas = e.linhas.filter((l) => l.rubrica.trim() || String(l.valor).trim()).map((l) => ({ rubrica: l.rubrica.trim(), valor: pn(l.valor) }));
+        if (linhas.some((l) => !l.rubrica || isNaN(l.valor))) return X.toast('Há rubrica sem código ou valor inválido.', 'err');
+        await X.rpc('rf_base_salvar_servidor', { p_token: X.getToken(), p_matricula: mat, p_nome: e.nome.trim(), p_linhas: linhas });
+        bs.edit = null; bs.q = mat; await recarregarBase(); return X.toast('Base do servidor salva.', 'ok');
+      }
+      if (a === 'bsExcluir') {
+        if (!confirm(`Excluir ${bs.edit.mat} da base salarial?`)) return;
+        await X.rpc('rf_base_excluir_servidor', { p_token: X.getToken(), p_matricula: bs.edit.mat });
+        bs.edit = null; bs.q = ''; await recarregarBase(); return X.toast('Removido da base.', 'ok');
+      }
       if (a === 'bsLimpar') {
         if (!confirm('Apagar TODA a base salarial do banco? Será preciso importar de novo.')) return;
         await X.rpc('rf_base_limpar', { p_token: X.getToken() }); invalidar(); D.baseSt = null; await carregar(true); bs.status = ''; X.toast('Base apagada.', 'ok'); return rBase();
@@ -413,6 +480,8 @@
         const a = t.closest('[data-act]'); if (a) return acao(a.dataset.act, a);
         const qm = t.closest('[data-quem]'); if (qm) { conf.quem = qm.dataset.quem; return rConf(); }
         const ab = t.closest('[data-cfabrir]'); if (ab) { const m = ab.dataset.cfabrir; conf.aberto.has(m) ? conf.aberto.delete(m) : conf.aberto.add(m); return rConf(); }
+        const be = t.closest('[data-bsed]'); if (be) return abrirServidor(be.dataset.bsed);
+        const br_ = t.closest('[data-bsrem]'); if (br_) { bs.edit.linhas.splice(+br_.dataset.bsrem, 1); return rBase(); }
         const ed = t.closest('[data-esedit]'); if (ed) { const r = D.escala.find((x) => x.matricula === ed.dataset.esedit); if (r) { esc_.edit = { ...r }; rEscala(); X.$('#vEscala').scrollIntoView({ block: 'start' }); } return; }
         const dl = t.closest('[data-esdel]');
         if (dl) {
@@ -437,6 +506,17 @@
           const L = ['mes;matricula;servidor;dias;comp;horas_pecunia;valor_hora;bruto;ir;situacao'];
           for (const r of conf.res) L.push([r.mesRef, r.mat, r.nome, r.dias.length, r.dias.filter((d) => d.mod === 'comp').length, r.horasPec != null ? hm(r.horasPec) : '', String(r.vh ?? '').replace('.', ','), String(r.valor ?? '').replace('.', ','), String(r.ir ?? '').replace('.', ','), [...r.erros, ...r.avisos].join(' | ')].join(';'));
           return X.Txt.baixar(`conferencia_${conf.mes}.csv`, '﻿' + L.join('\r\n'));
+        }
+      });
+      el.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.id === 'bsQ') { bs.q = t.value; X.$('#bsRes').innerHTML = resultadosBase(); return; }
+        if (!bs.edit) return;
+        if (t.dataset.bs) bs.edit[t.dataset.bs] = t.value;
+        if (t.dataset.bsr != null) {
+          bs.edit.linhas[+t.dataset.bsr][t.dataset.k] = t.value;
+          if (t.dataset.k === 'rubrica') { const r = rubricasCalculo().find((x) => x.codigo === t.value.trim()); t.parentElement.querySelector('.bs-desc').textContent = r ? r.descricao : 'não entra no cálculo'; }
+          X.$('#bsTotal').innerHTML = resumoEdit();
         }
       });
       el.addEventListener('input', (e) => { if (e.target.id === 'esFiltro') { esc_.filtro = e.target.value; esc_.limite = 100; const p = e.target.selectionStart; rEscala(); const n = X.$('#esFiltro'); n.focus(); n.setSelectionRange(p, p); } });
@@ -503,5 +583,31 @@
     }
   }
 
-  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar };
+  // TXT de pagamento das fichas escolhidas (mesmo cálculo e layout da Conferência), um arquivo por mês.
+  // O valor é o do mês inteiro de cada servidor, para o teto de horas valer certo.
+  async function exportarPagamento(ids) {
+    await carregar(true);
+    if (D.erro) throw new Error(D.erro);
+    const falta = prontos().slice(0, 3).filter((x) => !x.ok);
+    if (falta.length) throw new Error('Preencha antes: ' + falta.map((x) => x.t).join(', ') + '.');
+    await carregarDias();
+    if (conf.erroDias) throw new Error(conf.erroDias);
+    conf.plan = null; montar();
+    const sel = X.getHist().filter((f) => ids.includes(f.id));
+    const mats = new Set(sel.map((f) => Folha.normMat(f.rf_servidores.matricula)));
+    const ms = [...new Set(sel.flatMap((f) => (X.diasCache.get(f.id) || []).map((d) => d.dia.slice(0, 7))))].sort();
+    const fm = new Map([...fichasMap()].filter(([k]) => mats.has(k)));
+    const out = { arquivos: [], comErro: [], teste: false };
+    for (const m of ms) {
+      const res = Folha.calcular(conf.plan, fm, { mes: m, mesNum: numDe(m), simulado: !ehRecesso(m), regra: conf.regra, over: conf.over, cfg: conf.cfg }).filter((r) => mats.has(r.mat) && r.tem);
+      for (const r of res) if (r.erros.length) out.comErro.push({ mat: r.mat, nome: r.nome, mes: m, msg: r.erros.join(' ') });
+      const qtd = res.filter((r) => !r.erros.length && r.valor > 0).length;
+      if (!qtd) continue;
+      if (!ehRecesso(m)) out.teste = true;
+      out.arquivos.push({ nome: `recesso_${m}${ehRecesso(m) ? '' : '_TESTE'}.txt`, txt: Folha.gerarTxt(res, m, conf.cfg, numDe(m)), qtd });
+    }
+    return out;
+  }
+
+  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar, exportarPagamento };
 })(window);
