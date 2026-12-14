@@ -2,11 +2,11 @@
 // - Arquivos do próprio app: rede primeiro (sempre pega a versão nova), cache se estiver sem internet.
 // - Bibliotecas de CDN (supabase-js, pdf.js, fontes): cache primeiro.
 // - Banco (Supabase) e qualquer outra coisa: nunca passa pelo cache.
-const VERSAO = 'v7';
+const VERSAO = 'v8';
 const CACHE = 'folhas-' + VERSAO;
 const CDNS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
-const BASICO = ['./', 'index.html', 'css/style.css', 'js/config.js', 'js/parser.js', 'js/txt.js', 'js/folha.js', 'js/recesso.js', 'js/app.js',
-  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.ico'];
+const BASICO = ['./', 'index.html', 'css/style.css?v=8', 'js/config.js?v=8', 'js/parser.js?v=8', 'js/txt.js?v=8', 'js/folha.js?v=8', 'js/recesso.js?v=8', 'js/app.js?v=8',
+  'manifest.webmanifest', 'img/sede-1.jpg', 'img/sede-2.jpg', 'img/sede-3.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.ico'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASICO)).then(() => self.skipWaiting()));
@@ -18,7 +18,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request; if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === location.origin) {
-    e.respondWith(fetch(req).then((r) => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then((ch) => ch.put(req, c)); } return r; })
+    e.respondWith(fetch(req.url, { cache: 'no-cache' }).then((r) => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then((ch) => ch.put(req, c)); } return r; })
       .catch(() => caches.match(req).then((r) => r || caches.match('index.html'))));
   } else if (CDNS.includes(url.hostname)) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((r) => { if (r.ok || r.type === 'opaque') { const c = r.clone(); caches.open(CACHE).then((ch) => ch.put(req, c)); } return r; })));

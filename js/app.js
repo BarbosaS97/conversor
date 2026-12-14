@@ -541,7 +541,9 @@
     aba.classList.toggle('travada', !srv); aba.title = srv ? '' : 'Acesso restrito: peça ao administrador';
     aba.querySelector('use').setAttribute('href', srv ? '#i-clock' : '#i-lock');
     $('#substituir').closest('label').classList.toggle('hidden', !srv); if (!srv) { $('#substituir').checked = false; Recesso.limpar(); hist = []; }
-    $('#quem').textContent = primeiroNome(sessionStorage.getItem('rf_nome')) + ' · ' + (sessionStorage.getItem('rf_mat') || '');
+    const nome = String(sessionStorage.getItem('rf_nome') || '').trim().split(/\s+/);
+    $('#quemIni').textContent = ((nome[0] || '?')[0] + (nome.length > 1 ? nome[nome.length - 1][0] : '')).toUpperCase();
+    $('#quemNome').textContent = primeiroNome(nome[0]); $('#quemMat').textContent = sessionStorage.getItem('rf_mat') || '';
     $('#quem').classList.remove('hidden'); $('#btnSairTopo').classList.remove('hidden');
     resetIdle(); mostrarAba('importar');
   }
