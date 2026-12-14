@@ -455,3 +455,26 @@ table.cf td,table.cf th{padding-top:12px;padding-bottom:12px}
 }
 @media(max-width:720px){.vistas{margin-left:0!important;margin-right:0!important;padding-left:16px;padding-right:16px}}
 @media(min-width:721px){table.cf td.nome{min-width:210px}.tablewrap{-webkit-overflow-scrolling:touch}}
+
+/* ===== menu lateral colado na borda da tela, do topo ao rodapé (telas largas) ===== */
+@media(min-width:1000px){
+  body:has(#tab-servidores:not(.hidden) #srvConteudo:not(.hidden)) main{margin-left:248px;margin-right:0;max-width:none;padding-left:clamp(14px,2vw,36px)}
+  body:has(#tab-servidores:not(.hidden) #srvConteudo:not(.hidden)) #srvConteudo{max-width:1560px}
+  #srvConteudo>.vistas{position:fixed;left:0;top:66px;bottom:0;width:236px;z-index:15;margin:0;padding:20px 14px 22px 14px;flex-direction:column;flex-wrap:nowrap;gap:4px;background:#fff;border-right:1px solid var(--line);box-shadow:2px 0 14px rgba(20,40,90,.06);overflow-y:auto;align-content:flex-start}
+  #srvConteudo>.vistas::before{content:"Menu";font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 12px 8px}
+  #srvConteudo>.vistas button{width:100%;flex:none;justify-content:flex-start;background:transparent;border-radius:10px;padding:11px 12px;border-color:transparent}
+  #srvConteudo>.vistas button:hover{background:#eef2f9}
+  #srvConteudo>.vistas button.on{background:#e8effc;border-color:#c9d9f7}
+  #srvConteudo>.vistas button:nth-child(2){margin-top:30px;position:relative}
+  #srvConteudo>.vistas button:nth-child(2)::before{content:"Recesso";position:absolute;top:-19px;left:12px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  #vEscala .esc-txt{max-width:300px}
+}
+@media(min-width:1000px) and (max-width:1500px){#vEscala .esc-txt{max-width:230px;min-width:170px}#vEscala table.cf th,#vEscala table.cf td{padding-left:8px;padding-right:8px}}
+
+.es-mais{display:flex;justify-content:center;padding:10px 0 24px}
+.es-mais .btn{min-width:240px;justify-content:center}
+.es-fim{height:16px}
+
+#vConf>.conf-req,#vConf>.conf-teste{margin-left:26px;margin-right:26px}
+#vConf>.conf-req{margin-bottom:4px}
+@media(max-width:720px){#vConf>.conf-req,#vConf>.conf-teste{margin-left:16px;margin-right:16px}}

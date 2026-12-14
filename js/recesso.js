@@ -238,7 +238,7 @@
           <td class="num" data-l="Comp. dez">${r.comp_dez}</td><td class="num" data-l="Pec. dez">${r.pec_dez}</td><td class="num" data-l="Comp. jan">${r.comp_jan}</td><td class="num" data-l="Pec. jan">${r.pec_jan}</td><td data-l="Adicional">${r.adicional === '1.5x' ? '1,5x' : '2x'}</td>
           <td class="es-acoes act"><button class="btn sm" data-esedit="${X.esc(r.matricula)}">Editar</button> <button class="btn sm danger" data-esdel="${X.esc(r.matricula)}" title="Excluir"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>`).join('') || '<tr><td colspan="10" class="vazio">Nenhum servidor na escala. Importe a aba 1 da planilha ou adicione manualmente.</td></tr>'}</tbody>
       </table></div>
-      ${vis.length > lista.length ? '<div class="filters"><button class="btn" data-act="esMais">Mostrar mais</button></div>' : ''}`;
+      ${vis.length > lista.length ? `<div class="es-mais"><button class="btn" data-act="esMais">Mostrar mais (${vis.length - lista.length} restantes)</button></div>` : '<div class="es-fim"></div>'}`;
   }
   function formEsc(e) {
     const inp = (k, rot, ex = '') => `<label class="rz-f ${ex}">${rot}<input type="text" data-es="${k}" value="${X.esc(e[k] ?? '')}"></label>`;

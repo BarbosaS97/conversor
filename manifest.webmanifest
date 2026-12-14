@@ -1,6 +1,6 @@
 {
-  "name": "Conversor de Folhas — Recesso Forense",
-  "short_name": "Folhas",
+  "name": "Gerenciador do Recesso Forense",
+  "short_name": "Recesso",
   "description": "Importa as fichas de frequência do recesso forense (PDF), guarda no banco e gera o TXT.",
   "lang": "pt-BR",
   "start_url": "./index.html",
