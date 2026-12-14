@@ -27,6 +27,7 @@
     const { data, error } = await sb.rpc(nome, args);
     if (error) {
       if (/sessao_invalida/.test(error.message)) { semSessao('Sua sessão expirou. Entre novamente.', 'info'); throw new Error('Sessão expirada. Entre novamente.'); }
+      if (/sem_acesso_servidores/.test(error.message)) { sessionStorage.setItem('rf_srv', '0'); abrirApp(); throw new Error('Sua matrícula não tem acesso à aba Servidores.'); }
       throw new Error(error.message);
     }
     return data;
@@ -48,11 +49,20 @@
   window.addEventListener('error', (e) => toast('Erro: ' + e.message));
 
   // ---------- abas ----------
-  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-    document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + b.dataset.tab));
-    if (b.dataset.tab === 'servidores') entrarServidores();
-  }));
+  const temServidores = () => sessionStorage.getItem('rf_srv') === '1';
+  function mostrarAba(nome) {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === nome));
+    document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + nome));
+    if (nome === 'servidores') entrarServidores();
+  }
+  // Sem acesso, a aba Servidores aparece com cadeado. Ao clicar, confere no banco (o acesso pode ter sido liberado agora).
+  async function abaTravada() {
+    const { error } = await sb.rpc('rf_listar', { p_token: token });
+    if (!error) { sessionStorage.setItem('rf_srv', '1'); abrirApp(); return mostrarAba('servidores'); }
+    if (/sessao_invalida/.test(error.message)) return semSessao('Sua sessão expirou. Entre novamente.', 'info');
+    toast('Sua matrícula não tem acesso à aba Servidores. Peça ao administrador.', 'err');
+  }
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => (b.dataset.tab === 'servidores' && !temServidores() ? abaTravada() : mostrarAba(b.dataset.tab))));
 
   // ---------- importar ----------
   const drop = $('#drop');
@@ -87,7 +97,7 @@
     const mats = [...new Set(alvo.map((i) => i.d.matricula))];
     if (!mats.length) return;
     let data;
-    try { data = await rpc('rf_folhas_existentes', { p_matriculas: mats }); }
+    try { data = await rpc('rf_folhas_existentes', { p_token: token, p_matriculas: mats }); }
     catch (err) { toast('Não foi possível consultar o banco: ' + err.message); return; }
     const existe = new Set(data.map((f) => `${f.matricula}|${f.periodo_inicio}|${f.periodo_fim}`));
     for (const i of alvo) {
@@ -183,7 +193,7 @@
   });
 
   async function salvarFolha(d, substituir) {
-    await rpc('rf_importar', { p_dados: { ...d, dias: d.dias.filter((x) => x.data) }, p_substituir: substituir });
+    await rpc('rf_importar', { p_token: token, p_dados: { ...d, dias: d.dias.filter((x) => x.data) }, p_substituir: substituir });
   }
 
   // ---------- servidores ----------
@@ -319,14 +329,15 @@
 
   // Janela "digite sua senha para excluir". Fica aberta até acertar a senha ou cancelar.
   // acao(senha) deve devolver {ok, erro}; resolve com o resultado ou null se cancelou.
-  function confirmarComSenha({ titulo, texto, acao }) {
+  const AVISO_RASTREIO = '<p class="aviso-rastreio">⚠ Esta ação é rastreada: a sua matrícula, a data e a hora ficam gravadas no sistema.</p>';
+  function confirmarComSenha({ titulo, texto, acao, botao = 'Excluir definitivamente', andamento = 'Excluindo...', perigo = true }) {
     return new Promise((resolve) => {
       const ov = $('#modalSenha'), corpo = $('#senhaCorpo');
       corpo.innerHTML = `<form id="sForm" class="adm-gate">
-        <div class="adm-icone perigo"><svg class="ico"><use href="#i-trash"/></svg></div>
-        <h2>${titulo}</h2><p class="adm-sub">${texto}</p>
+        <div class="adm-icone ${perigo ? 'perigo' : ''}"><svg class="ico"><use href="#${perigo ? 'i-trash' : 'i-lock'}"/></svg></div>
+        <h2>${titulo}</h2><p class="adm-sub">${texto}</p>${AVISO_RASTREIO}
         ${campoSenha('sSenha', 'Digite a sua senha para confirmar', 'current-password')}
-        <button class="btn danger-solid" type="submit" data-rot="Excluir definitivamente">Excluir definitivamente</button>
+        <button class="btn ${perigo ? 'danger-solid' : 'primary'}" type="submit" data-rot="${botao}">${botao}</button>
         <button class="btn adm-cancelar" type="button" id="sCancelar">Cancelar</button>
         <p class="msg" id="sMsg" role="alert"></p></form>`;
       ov.classList.remove('hidden'); $('#sSenha').focus();
@@ -343,17 +354,26 @@
           const f = $('#sForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); $('#sSenha').focus(); $('#sSenha').select();
         };
         if (!senha) return erro('Digite a sua senha.');
-        carregando(btn, true, 'Excluindo...');
+        carregando(btn, true, andamento);
         try {
           const r = await acao(senha);
           if (r && r.ok) return fechar(r);
-          carregando(btn, false); erro(r?.erro || 'Não foi possível excluir.');
+          carregando(btn, false); erro(r?.erro || 'Não foi possível concluir.');
         } catch (err) {
           if (/^Sessão expirada/.test(err.message)) return fechar(null);   // o aviso e a tela de login já foram mostrados
           carregando(btn, false); erro('Erro: ' + err.message);
         }
       };
     });
+  }
+
+  // Pede a senha antes de uma alteração. O banco só aceita a alteração depois desta liberação.
+  async function liberar(acao, titulo, texto, detalhe, perigo = false) {
+    const ok = await confirmarComSenha({
+      titulo, texto, perigo, botao: 'Confirmar', andamento: 'Conferindo...',
+      acao: (senha) => rpc('rf_liberar', { p_token: token, p_senha: senha, p_acao: acao, p_detalhe: detalhe }),
+    });
+    return !!ok;
   }
 
   // ----- exportação -----
@@ -364,6 +384,7 @@
     try { toast('Calculando...'); r = await Recesso.exportarPagamento(ids); }
     catch (err) { return toast('Não consegui gerar o TXT: ' + err.message, 'err'); }
     if (r.comErro.length && !confirm(`Ficarão FORA do TXT:\n\n${r.comErro.slice(0, 12).map((x) => `${x.mat} ${x.nome}: ${x.msg}`).join('\n')}${r.comErro.length > 12 ? `\n... e mais ${r.comErro.length - 12}` : ''}\n\nGerar assim mesmo?`)) return;
+    if (r.fora.length && !confirm(Recesso.textoFora(r.fora))) return;
     if (!r.arquivos.length) return toast('Nenhum pagamento a lançar: só compensação, sem horas em pecúnia ou fora do TXT.', 'err');
     r.arquivos.forEach((a, i) => setTimeout(() => Txt.baixar(a.nome, a.txt, true), 450 * i));
     const fora = new Set(r.comErro.map((x) => x.mat));
@@ -430,7 +451,7 @@
           <div class="f-topo">
             <button class="f-toggle" data-tfolha="${f.id}" aria-expanded="${aberta}" title="${aberta ? 'Recolher dias' : 'Ver dias'}"><svg class="ico"><use href="#i-chev-r"/></svg></button>
             <div class="f-per" data-tfolha="${f.id}"><b>${periodo(f.periodo_inicio, f.periodo_fim)}</b>
-              <span>Enviada em ${new Date(f.criado_em).toLocaleDateString('pt-BR')} · ${esc(f.arquivo_nome)}</span></div>
+              <span>Enviada em ${new Date(f.criado_em).toLocaleDateString('pt-BR')}${f.enviado_por ? ' por ' + esc(f.enviado_por) : ''} · ${esc(f.arquivo_nome)}</span></div>
             <div class="f-num"><span><b>${n}</b>dias</span><span><b>${hm(f.total_minutos)}</b>horas</span></div>
             ${f.exportada_em ? `<span class="badge b-ok">Exportada ${new Date(f.exportada_em).toLocaleDateString('pt-BR')}</span>` : '<span class="badge b-new">Nova</span>'}
             <div class="acoes">
@@ -495,21 +516,39 @@
   }
   ['click', 'keydown', 'scroll'].forEach((ev) => document.addEventListener(ev, resetIdle, { passive: true }));
 
+  // Sem login nada do sistema aparece: só esta tela.
   function mostrarGate(msg, tipo) {
     fecharModal();
-    $('#srvConteudo').classList.add('hidden'); $('#gate').classList.remove('hidden');
+    document.querySelectorAll('.pane').forEach((p) => p.classList.add('hidden'));
+    ['#menu', '#quem', '#btnSairTopo'].forEach((q) => $(q).classList.add('hidden'));
+    document.body.classList.add('no-login');
+    $('#gate').classList.remove('hidden');
     renderGate(msg, tipo);
   }
   function semSessao(msg, tipo) {
     token = null; clearTimeout(idleT);
-    ['rf_token', 'rf_nome', 'rf_mat'].forEach((k) => sessionStorage.removeItem(k));
-    hist = []; histSel.clear(); gate.etapa = 'matricula'; Recesso.limpar();
+    ['rf_token', 'rf_nome', 'rf_mat', 'rf_srv'].forEach((k) => sessionStorage.removeItem(k));
+    hist = []; histSel.clear(); items = []; renderImport(); diasCache.clear(); gate.etapa = 'matricula'; Recesso.limpar();
     gate.aviso = msg ? { msg, tipo: tipo || 'info' } : null;
-    if (!$('#tab-servidores').classList.contains('hidden')) mostrarGate();
+    mostrarGate();
+  }
+  // Depois do login: monta o que a matrícula pode usar.
+  function abrirApp() {
+    const srv = temServidores();
+    document.body.classList.remove('no-login');
+    $('#gate').classList.add('hidden'); $('#menu').classList.remove('hidden');
+    const aba = document.querySelector('.tab[data-tab=servidores]');
+    aba.classList.toggle('travada', !srv); aba.title = srv ? '' : 'Acesso restrito: peça ao administrador';
+    aba.querySelector('use').setAttribute('href', srv ? '#i-clock' : '#i-lock');
+    $('#substituir').closest('label').classList.toggle('hidden', !srv); if (!srv) { $('#substituir').checked = false; Recesso.limpar(); hist = []; }
+    $('#quem').textContent = primeiroNome(sessionStorage.getItem('rf_nome')) + ' · ' + (sessionStorage.getItem('rf_mat') || '');
+    $('#quem').classList.remove('hidden'); $('#btnSairTopo').classList.remove('hidden');
+    resetIdle(); mostrarAba('importar');
   }
 
   function entrarServidores() {
-    if (!token) { gate.etapa = 'matricula'; return mostrarGate(); }
+    if (!token) return mostrarGate();
+    if (!temServidores()) return mostrarAba('importar');
     $('#gate').classList.add('hidden'); $('#srvConteudo').classList.remove('hidden');
     $('#sNome').textContent = 'Olá, ' + (primeiroNome(sessionStorage.getItem('rf_nome')) || 'usuário') + '!';
     $('#sMat').textContent = '· ' + (sessionStorage.getItem('rf_mat') || '');
@@ -529,15 +568,16 @@
     const g = $('#gateCorpo');
     if (gate.etapa === 'matricula') {
       const lembrada = localStorage.getItem('rf_mat') || '';
-      g.innerHTML = `${passos(1)}<h2><svg class="ico"><use href="#i-lock"/></svg>Acesso restrito</h2>
-        <p>Informe sua matrícula para acessar a aba Servidores.</p>
-        <label>Matrícula<input type="text" class="mat" id="gMat" autocomplete="username" autocapitalize="characters" spellcheck="false" value="${esc(gate.matricula || lembrada)}"></label>
+      g.innerHTML = `${passos(1)}<h2>Entrar no sistema</h2>
+        <p>Informe a sua matrícula para continuar.</p>
+        <label>Matrícula<input type="text" class="mat" id="gMat" placeholder="DF1234567" autocomplete="username" autocapitalize="characters" spellcheck="false" value="${esc(gate.matricula || lembrada)}"></label>
         <label class="check mini"><input type="checkbox" id="gLembrar" ${lembrada || !localStorage.getItem('rf_mat_off') ? 'checked' : ''}> Lembrar minha matrícula neste computador</label>
         <button class="btn primary" type="submit" data-rot="Continuar">Continuar</button>${msgHtml(msg, tipo)}
         <p class="ajuda">Ainda não tem acesso? Peça ao administrador para autorizar a sua matrícula.</p>`;
     } else if (gate.etapa === 'criar') {
       g.innerHTML = `${passos(2)}<h2>Primeiro acesso</h2>
-        <p>A matrícula <b>${esc(gate.matricula)}</b> está autorizada. Crie uma senha para os próximos acessos.</p>
+        <p>A matrícula <b>${esc(gate.matricula)}</b> está autorizada. Informe o código que o administrador entregou e crie a sua senha.</p>
+        <label>Código de primeiro acesso<input type="text" class="mat" id="gCodigo" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="8"></label>
         ${campoSenha('gSenha', 'Nova senha', 'new-password')}
         <div class="forca" id="gForca" data-n="0"><i></i><i></i><i></i><i></i></div>
         <div class="forca-txt"><span id="gForcaTxt">Digite uma senha</span></div>
@@ -630,12 +670,14 @@
         if (!senha) return falhou('Digite a senha.', 'gSenha');
         if (gate.etapa === 'criar' && senha !== $('#gSenha2').value) return falhou('As senhas não conferem.', 'gSenha2');
         carregando(btn, true, gate.etapa === 'criar' ? 'Criando...' : 'Entrando...');
-        const r = await rpc(gate.etapa === 'criar' ? 'rf_criar_senha' : 'rf_entrar', { p_matricula: gate.matricula, p_senha: senha });
+        const codigo = gate.etapa === 'criar' ? $('#gCodigo').value.trim() : '';
+        if (gate.etapa === 'criar' && !codigo) return falhou('Informe o código de primeiro acesso.', 'gCodigo');
+        const r = await rpc(gate.etapa === 'criar' ? 'rf_criar_senha' : 'rf_entrar', { p_matricula: gate.matricula, p_senha: senha, ...(gate.etapa === 'criar' ? { p_codigo: codigo } : {}) });
         if (!r.ok) { carregando(btn, false); if (gate.etapa === 'criar') atualizarCriar(); return falhou(r.erro, 'gSenha'); }
         token = r.token; sessionStorage.setItem('rf_token', token);
-        sessionStorage.setItem('rf_nome', r.nome); sessionStorage.setItem('rf_mat', gate.matricula);
+        sessionStorage.setItem('rf_nome', r.nome); sessionStorage.setItem('rf_mat', gate.matricula); sessionStorage.setItem('rf_srv', r.servidores ? '1' : '0');
         toast(gate.etapa === 'criar' ? `Senha criada! Bem-vindo(a), ${primeiroNome(r.nome)}.` : `Bem-vindo(a), ${primeiroNome(r.nome)}.`, 'ok');
-        gate.etapa = 'matricula'; entrarServidores();
+        gate.etapa = 'matricula'; abrirApp();
       }
     } catch (err) {
       const b = e.target.querySelector('button[type=submit]'); if (b) carregando(b, false);
@@ -644,10 +686,12 @@
     }
   });
 
-  $('#btnSair').addEventListener('click', async () => {
+  async function sair() {
     const t = token; semSessao('Você saiu com segurança.', 'ok');
     try { await sb.rpc('rf_sair', { p_token: t }); } catch {}
-  });
+  }
+  $('#btnSair').addEventListener('click', sair);
+  $('#btnSairTopo').addEventListener('click', sair);
 
   // ---------- autorizações (engrenagem; senha de administrador = secret SENHA_SERVIDORES) ----------
   let senhaAdm = '';
@@ -656,6 +700,7 @@
   function abrirAdm() { senhaAdm = ''; $('#modalAdm').classList.remove('hidden'); document.body.style.overflow = 'hidden'; renderAdmGate(); }
   function fecharAdm() { senhaAdm = ''; $('#modalAdm').classList.add('hidden'); if (!modalId) document.body.style.overflow = ''; }
   $('#btnEngrenagem').addEventListener('click', abrirAdm);
+  $('#btnGateAdm').addEventListener('click', abrirAdm);
   $('#admFechar').addEventListener('click', fecharAdm);
   $('#modalAdm').addEventListener('mousedown', (e) => { if (e.target.id === 'modalAdm') fecharAdm(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharAdm(); });
@@ -664,7 +709,7 @@
     $('#admCorpo').innerHTML = `<form id="admForm" class="adm-gate">
       <div class="adm-icone"><svg class="ico"><use href="#i-lock"/></svg></div>
       <h2>Autorizações</h2>
-      <p class="adm-sub">Área restrita ao administrador. Informe a senha para gerenciar quem pode acessar a aba Servidores.</p>
+      <p class="adm-sub">Área restrita ao administrador. Informe a senha para gerenciar quem pode acessar o sistema.</p>
       ${campoSenha('aSenha', 'Senha de administrador', 'off')}
       <button class="btn primary" type="submit" data-rot="Entrar">Entrar</button>
       <button class="btn adm-cancelar" type="button" id="admCancelar">Cancelar</button>
@@ -693,11 +738,20 @@
       else if (!senhaAdm) { /* voltou à tela de senha, já com a mensagem */ }
       return;
     }
+    if (e.target.id === 'admLote') {
+      const linhas = $('#aLote').value.split(/\r?\n/).map((l) => l.split(/[;\t]/)).filter((c) => c.length >= 2 && c[0].trim() && c[1].trim())
+        .map((c) => ({ matricula: c[0].trim().toUpperCase(), nome: c[1].trim() }));
+      if (!linhas.length) return toast('Uma pessoa por linha, no formato: matrícula; nome', 'err');
+      carregando(btn, true, 'Autorizando...');
+      const r = await admChamar('rf_adm_lote', { p_linhas: linhas });
+      if (r) { toast(`${r.qtd} matrícula(s) autorizada(s) para enviar fichas.`, 'ok'); await carregarAdm(); } else if (btn.isConnected) carregando(btn, false);
+      return;
+    }
     if (e.target.id === 'admAdd') {
       const mat = $('#aMat').value.trim().toUpperCase(), nome = $('#aNome').value.trim();
       if (!mat || !nome) return;
       carregando(btn, true, 'Autorizando...');
-      const r = await admChamar('rf_adm_autorizar', { p_matricula: mat, p_nome: nome });
+      const r = await admChamar('rf_adm_autorizar', { p_matricula: mat, p_nome: nome, p_servidores: $('#aSrv').checked });
       if (r) { toast(`Matrícula ${mat} autorizada.`, 'ok'); await carregarAdm(mat); $('#aMat').focus(); } else if (btn.isConnected) carregando(btn, false);
     }
   });
@@ -708,24 +762,39 @@
     const n = r.dados.length, sem = r.dados.filter((a) => !a.tem_senha).length;
     $('#admCorpo').innerHTML = `
       <div class="m-head"><h2><svg class="ico"><use href="#i-gear"/></svg> Autorizações</h2>
-        <p>Só as matrículas listadas aqui acessam a aba Servidores. No primeiro acesso, a pessoa cria a própria senha.</p></div>
+        <p>Só as matrículas listadas aqui entram no sistema. Marque <b>Aba Servidores</b> apenas para quem calcula e gera o TXT. No primeiro acesso, a pessoa usa o código abaixo e cria a própria senha.</p></div>
       <form id="admAdd" class="adm-form">
         <label>Matrícula<input type="text" class="mat" id="aMat" autocomplete="off" required></label>
         <label>Nome<input type="text" id="aNome" placeholder="Nome da pessoa" autocomplete="off" required></label>
+        <label class="check"><input type="checkbox" id="aSrv"> Aba Servidores</label>
         <button class="btn primary" type="submit" data-rot="Autorizar">Autorizar</button>
       </form>
+      <details class="adm-lote"><summary>Autorizar várias de uma vez (só envio de fichas)</summary>
+        <form id="admLote"><textarea id="aLote" rows="5" placeholder="DF0000000; NOME DA PESSOA" spellcheck="false"></textarea>
+        <button class="btn" type="submit" data-rot="Autorizar lista">Autorizar lista</button></form></details>
       <div class="info" style="padding:8px 0 0"><svg class="ico"><use href="#i-info"/></svg><span>${n} autorizada(s)${sem ? ` • ${sem} aguardando o primeiro acesso` : ''}</span></div>
-      <div class="tablewrap"><table><thead><tr><th>Matrícula</th><th>Nome</th><th>Situação</th><th>Autorizada em</th><th class="ctr">Ações</th></tr></thead><tbody>
+      ${sem ? '<button class="btn sm" type="button" data-codigos style="margin-top:8px">Baixar códigos (CSV)</button>' : ''}
+      <div class="tablewrap"><table><thead><tr><th>Matrícula</th><th>Nome</th><th>Aba Servidores</th><th>Situação</th><th class="ctr">Ações</th></tr></thead><tbody>
         ${r.dados.map((a) => `<tr class="${a.matricula === destacar ? 'novo' : ''}"><td>${esc(a.matricula)}</td><td>${esc(a.nome)}</td>
-          <td>${a.tem_senha ? '<span class="badge b-ok">Senha criada</span>' : '<span class="badge b-warn">Aguardando 1º acesso</span>'}</td>
-          <td class="small">${dataBr(a.autorizada_em)}</td>
+          <td><input type="checkbox" data-acesso="${esc(a.matricula)}" ${a.servidores ? 'checked' : ''} title="Acesso à aba Servidores"></td>
+          <td>${a.tem_senha ? '<span class="badge b-ok">Senha criada</span>' : `<span class="badge b-warn">Código: ${esc(a.codigo)}</span>`}</td>
           <td class="ctr" style="white-space:nowrap">
             ${a.tem_senha ? `<button class="btn sm" data-redef="${esc(a.matricula)}" title="Apaga a senha; a pessoa cria outra no próximo acesso">Redefinir senha</button>` : ''}
             <button class="btn sm danger" data-rev="${esc(a.matricula)}">Revogar</button></td></tr>`).join('')
           || '<tr><td colspan="5" class="vazio">Nenhuma matrícula autorizada ainda. Use o formulário acima.</td></tr>'}
       </tbody></table></div>`;
   }
+  $('#admCorpo').addEventListener('change', async (e) => {
+    const c = e.target.closest('[data-acesso]'); if (!c) return;
+    if (await admChamar('rf_adm_acesso', { p_matricula: c.dataset.acesso, p_servidores: c.checked })) toast(c.checked ? 'Acesso à aba Servidores liberado.' : 'Acesso à aba Servidores retirado.', 'ok');
+    else if (c.isConnected) c.checked = !c.checked;
+  });
   $('#admCorpo').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-codigos]')) {
+      const r = await admChamar('rf_adm_listar', {}); if (!r) return;
+      const limpo = (v) => String(v).replace(/[;\r\n]+/g, ' ').replace(/^[=+\-@]/, "'$&");
+      return Txt.baixar('codigos_primeiro_acesso.csv', '\ufeff' + ['matricula;nome;codigo', ...r.dados.filter((a) => !a.tem_senha).map((a) => [a.matricula, a.nome, a.codigo].map(limpo).join(';'))].join('\r\n'));
+    }
     const rv = e.target.closest('[data-rev]'), rd = e.target.closest('[data-redef]');
     if (rv) {
       if (!confirm(`Revogar o acesso da matrícula ${rv.dataset.rev}?\nA senha e as sessões abertas dela serão apagadas.`)) return;
@@ -737,16 +806,17 @@
     }
   });
 
+  // ---------- Recesso (Conferência, Escala, Base salarial, Parâmetros) ----------
+  Recesso.init({ $, rpc, liberar, toast, esc, br, nomeMes, Txt, diasCache, getToken: () => token, getHist: () => hist });
+
   // ---------- inicialização ----------
+  if (token) abrirApp(); else mostrarGate();
   sb.rpc('rf_ping').then(({ error }) => {
     const st = $('#status'); st.className = 'dot ' + (error ? 'off' : 'on');
     $('#btnEngrenagem').title = error ? 'Autorizações — sem conexão com o banco' : 'Autorizações (administrador)';
     if (error) toast('Banco não respondeu: ' + error.message + ' (o sql/acesso.sql já foi executado?)');
   });
 
-
-  // ---------- Recesso (Conferência, Escala, Base salarial, Parâmetros) ----------
-  Recesso.init({ $, rpc, toast, esc, br, nomeMes, Txt, diasCache, getToken: () => token, getHist: () => hist });
 
 
 })();

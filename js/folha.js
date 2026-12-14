@@ -81,7 +81,7 @@
   }
 
   /* fichas: Map(matrícula -> {nome, unidade, dias:[{dia:'AAAA-MM-DD', minutos}]})
-     opcoes: {mes:'AAAA-MM', regra:'ultimos'|'primeiros'|'menores', over: Map('MAT|dia' -> 'pec'|'comp'), cfg} */
+     opcoes: {mes:'AAAA-MM', regra:'ultimos'|'primeiros'|'menores', cfg}. Só dias da escala são pagos. */
   function calcular(plan, fichas, op) {
     const cfg = op.cfg, mesNum = op.mesNum || +op.mes.slice(5, 7), ano = +op.mes.slice(0, 4);   // mesNum: coluna do Painel / layout (no modo teste pode diferir do mês real das fichas)
     const conf = mesNum === 12 ? cfg.dez : cfg.jan;
@@ -102,26 +102,30 @@
       if (!dias.length) { if (f) r.avisos.push('Ficha sem dias neste mês.'); r.horasPec = 0; r.valor = 0; r.ir = 0; continue; }
 
       // validade do dia e modalidade
-      for (const d of dias) d.valido = Math.min(d.minutos, cfg.autorizadaMin);
-      let ordem = dias.map((d, i) => i);
-      if (op.regra === 'menores') ordem.sort((a, b) => dias[a].valido - dias[b].valido || b - a);
+      const dmDe = (d) => d.dia.slice(8, 10) + '/' + d.dia.slice(5, 7);
+      for (const d of dias) {
+        d.valido = Math.min(d.minutos, cfg.autorizadaMin);
+        d.foraEscala = !op.simulado && !!p && !p.escala.has(dmDe(d));
+      }
+      const dentro = dias.filter((d) => !d.foraEscala);       // só eles contam para pagamento e compensação
+      const ordem = dentro.map((d, i) => i);
+      if (op.regra === 'menores') ordem.sort((a, b) => dentro[a].valido - dentro[b].valido || b - a);
       else if (op.regra === 'primeiros') ordem.sort((a, b) => a - b);
       else ordem.sort((a, b) => b - a);
-      const comp = new Set(ordem.slice(0, Math.min(nComp, dias.length)));
-      dias.forEach((d, i) => {
-        d.auto = (port ? p.compDatas.has(d.dia.slice(8, 10) + '/' + d.dia.slice(5, 7)) : comp.has(i)) ? 'comp' : 'pec';
-        const o = op.over.get(`${m}|${d.dia}`); d.mod = o || d.auto; d.manual = !!o && o !== d.auto;
-        const dm = d.dia.slice(8, 10) + '/' + d.dia.slice(5, 7);
-        d.foraEscala = !op.simulado && !!p && p.escala.size > 0 && !p.escala.has(dm);
-      });
+      const comp = new Set(ordem.slice(0, Math.min(nComp, dentro.length)).map((i) => dentro[i]));
+      for (const d of dias) d.mod = d.foraEscala ? 'fora' : (port ? p.compDatas.has(dmDe(d)) : comp.has(d)) ? 'comp' : 'pec';
       r.dias = dias;
+      r.semPortaria = !!p && !port && nComp > 0;
+      r.fora = dias.filter((d) => d.foraEscala).map(dmDe);
 
-      const nCompReal = dias.filter((d) => d.mod === 'comp').length;   // como a "CONFERÊNCIA COMP." da planilha
-      if (p && nCompReal !== nComp && nComp <= dias.length) r.avisos.push(`Compensação marcada (${nCompReal} dia(s)) difere do Painel (${nComp} dia(s)).`);
-      if (p && nComp > dias.length) r.avisos.push(`Painel prevê ${nComp} dia(s) de compensação, mas só há ${dias.length} dia(s) trabalhado(s).`);
-      if (p && r.previstos && r.previstos !== dias.length) r.avisos.push(`Dias trabalhados (${dias.length}) diferem dos previstos no Painel (${r.previstos}).`);
-      if (dias.some((d) => d.foraEscala)) r.avisos.push('Há dia(s) fora da escala do Painel: ' + dias.filter((d) => d.foraEscala).map((d) => d.dia.slice(8, 10) + '/' + d.dia.slice(5, 7)).join(', ') + '.');
-      if (dias.some((d) => d.minutos > cfg.autorizadaMin)) r.excedente = dias.reduce((a, d) => a + Math.max(0, d.minutos - cfg.autorizadaMin), 0);
+      if (p && !op.simulado && !p.escala.size) r.erros.push('Sem datas de escala cadastradas: não será incluído no TXT.');
+      else if (r.fora.length) r.avisos.push(`ATENÇÃO: ${r.fora.length} dia(s) fora da escala NÃO foram pagos: ${r.fora.join(', ')}.`);
+      const nCompReal = dentro.filter((d) => d.mod === 'comp').length;   // como a "CONFERÊNCIA COMP." da planilha
+      if (p && nCompReal !== nComp && nComp <= dentro.length) r.avisos.push(`Compensação nos dias trabalhados (${nCompReal} dia(s)) difere do Painel (${nComp} dia(s)).`);
+      if (p && nComp > dentro.length) r.avisos.push(`Painel prevê ${nComp} dia(s) de compensação, mas só há ${dentro.length} dia(s) trabalhado(s) na escala.`);
+      if (p && r.previstos && r.previstos !== dentro.length) r.avisos.push(`Dias trabalhados na escala (${dentro.length}) diferem dos previstos no Painel (${r.previstos}).`);
+      if (r.semPortaria) r.avisos.push('Sem datas da portaria: os dias de compensação foram estimados.');
+      if (dentro.some((d) => d.minutos > cfg.autorizadaMin)) r.excedente = dentro.reduce((a, d) => a + Math.max(0, d.minutos - cfg.autorizadaMin), 0);
 
       const somaPec = dias.filter((d) => d.mod === 'pec').reduce((a, d) => a + d.valido, 0);
       const capMin = Math.max(0, mesNum === 12 ? plan.params.limiteH - (p ? p.hePrev : 0) : plan.params.limiteH) * 60;

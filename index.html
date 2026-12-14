@@ -49,17 +49,36 @@
 <div id="app">
   <header class="topbar">
     <div class="brand"><svg class="ico logo"><use href="#i-logo"/></svg><span>Gerenciador do Recesso Forense</span></div>
-    <nav>
+    <nav id="menu" class="hidden">
       <button data-tab="importar" class="tab active"><svg class="ico"><use href="#i-home"/></svg>Importar</button>
       <button data-tab="servidores" class="tab"><svg class="ico"><use href="#i-clock"/></svg>Servidores</button>
     </nav>
     <div class="spacer"></div>
+    <span id="quem" class="quem hidden"></span>
+    <button class="btn sm sair-topo hidden" id="btnSairTopo">Sair</button>
     <button class="user" id="btnEngrenagem" title="Autorizações (administrador)"><svg class="ico lg"><use href="#i-gear"/></svg><i class="dot" id="status"></i></button>
   </header>
 
   <main>
+    <div id="gate" class="card gate hidden">
+      <aside class="gate-marca">
+        <svg class="ico gate-logo"><use href="#i-logo"/></svg>
+        <h1>Gerenciador do <br>Recesso Forense</h1>
+        <p>Fichas de frequência, cálculo das horas extras e TXT de pagamento em um só lugar.</p>
+        <ul>
+          <li><span><svg class="ico"><use href="#i-cloud"/></svg></span>Envie as fichas em PDF</li>
+          <li><span><svg class="ico"><use href="#i-calc"/></svg></span>Cálculo conferido com a escala</li>
+          <li><span><svg class="ico"><use href="#i-lock"/></svg></span>Acesso restrito e registrado</li>
+        </ul>
+        <small>Recesso 2026/2027 · 20/12 a 06/01</small>
+      </aside>
+      <div class="gate-lado">
+        <form id="gateForm"><div id="gateCorpo"></div></form>
+        <button type="button" class="gate-adm" id="btnGateAdm"><svg class="ico"><use href="#i-gear"/></svg>Área do administrador</button>
+      </div>
+    </div>
     <!-- IMPORTAR -->
-    <section id="tab-importar" class="pane">
+    <section id="tab-importar" class="pane hidden">
       <div id="drop" class="hero card">
         <div class="hero-art">
           <svg viewBox="0 0 300 200" role="img" aria-label="PDF para planilha">
@@ -118,7 +137,6 @@
 
     <!-- SERVIDORES -->
     <section id="tab-servidores" class="pane hidden">
-      <div id="gate" class="card gate hidden"><form id="gateForm"><div id="gateCorpo"></div></form></div>
       <div class="card hidden" id="srvConteudo">
         <div class="sessao">
           <span class="sessao-info"><svg class="ico"><use href="#i-user"/></svg><b id="sNome"></b><span class="muted" id="sMat"></span></span>
