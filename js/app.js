@@ -54,6 +54,12 @@
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === nome));
     document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + nome));
     if (nome === 'servidores') entrarServidores();
+    if (nome === 'importar') surgirSedes();
+  }
+  // Reinicia a animação dos prédios: eles já estão na tela no login e não surgiriam de novo ao entrar.
+  function surgirSedes() {
+    const s = $('.sedes'); if (!s) return;
+    s.style.display = 'none'; void s.offsetWidth; s.style.display = '';
   }
   // Sem acesso, a aba Servidores aparece com cadeado. Ao clicar, confere no banco (o acesso pode ter sido liberado agora).
   async function abaTravada() {
