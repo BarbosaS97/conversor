@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Folhas">
-<link rel="stylesheet" href="css/style.css?v=9">
+<link rel="stylesheet" href="css/style.css?v=10">
 </head>
 <body>
 
@@ -78,10 +78,10 @@
           <li><span><svg class="ico"><use href="#i-lock"/></svg></span>Acesso restrito e registrado</li>
         </ul>
         <small>Recesso 2026/2027 · 20/12 a 06/01</small>
+        <button type="button" class="gate-adm" id="btnGateAdm" title="Área do administrador" aria-label="Área do administrador"><svg class="ico"><use href="#i-gear"/></svg></button>
       </aside>
       <div class="gate-lado">
         <form id="gateForm"><div id="gateCorpo"></div></form>
-        <button type="button" class="gate-adm" id="btnGateAdm"><svg class="ico"><use href="#i-gear"/></svg>Área do administrador</button>
       </div>
     </div>
     <!-- IMPORTAR -->
@@ -208,13 +208,13 @@
 <!-- worker como script comum: o pdf.js o usa na própria página (funciona também abrindo o arquivo direto do disco) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script>if(!window.supabase||!window.pdfjsLib)document.addEventListener("DOMContentLoaded",()=>alert("Não foi possível carregar as bibliotecas externas (Supabase/pdf.js). Verifique a internet ou bloqueio de CDN."));</script>
-<script src="js/config.js?v=9"></script>
-<script src="js/parser.js?v=9"></script>
-<script src="js/txt.js?v=9"></script>
+<script src="js/config.js?v=10"></script>
+<script src="js/parser.js?v=10"></script>
+<script src="js/txt.js?v=10"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="js/folha.js?v=9"></script>
-<script src="js/recesso.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/folha.js?v=10"></script>
+<script src="js/recesso.js?v=10"></script>
+<script src="js/app.js?v=10"></script>
 <script>if("serviceWorker"in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body>
 </html>

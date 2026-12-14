@@ -16,8 +16,28 @@
   let seq = 0;
   const histSel = new Set();
 
+  // Ícones e caixa dos avisos (tela de acesso e notificações).
+  function icoAviso(tipo) {
+    const d = tipo === 'err' ? '<path d="M12 4.2 21 19.5H3z"/><path d="M12 10v4M12 16.8v.1"/>'
+      : tipo === 'ok' ? '<circle cx="12" cy="12" r="9"/><path d="m8 12.4 2.7 2.7L16.2 9.6"/>'
+      : '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>';
+    return `<i class="aviso-ico" aria-hidden="true"><svg viewBox="0 0 24 24">${d}</svg></i>`;
+  }
+  function tituloAviso(msg, tipo) {
+    if (tipo === 'ok') return 'Tudo certo';
+    if (tipo !== 'err') return 'Atenção';
+    if (/não está autorizada/i.test(msg)) return 'Acesso não liberado';
+    if (/muitas/i.test(msg)) return 'Acesso bloqueado por alguns minutos';
+    if (/código/i.test(msg)) return 'Confira o código';
+    if (/senha/i.test(msg)) return 'Confira a senha';
+    return 'Não foi possível continuar';
+  }
+  const caixaAviso = (msg, tipo) => `${icoAviso(tipo)}<span><b>${tituloAviso(msg, tipo)}</b>${esc(msg)}</span>`;
+
   function toast(msg, tipo = '') {
-    const t = $('#toast'); t.textContent = msg; t.className = 'toast ' + tipo;
+    const t = $('#toast'), txt = document.createElement('span'); txt.textContent = msg;
+    t.innerHTML = icoAviso(tipo); t.appendChild(txt); t.className = 'toast ' + tipo;
+    t.setAttribute('role', tipo === 'err' ? 'alert' : 'status');
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), tipo ? 4500 : 3500);
   }
 
@@ -356,7 +376,7 @@
         e.preventDefault();
         const btn = e.target.querySelector('button[type=submit]'), senha = $('#sSenha').value;
         const erro = (m) => {
-          const el = $('#sMsg'); el.className = 'msg err'; el.innerHTML = `<span>${ICONE_ERR}</span><span>${esc(m)}</span>`;
+          const el = $('#sMsg'); el.className = 'msg err'; el.innerHTML = caixaAviso(m, 'err');
           const f = $('#sForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); $('#sSenha').focus(); $('#sSenha').select();
         };
         if (!senha) return erro('Digite a sua senha.');
@@ -514,7 +534,6 @@
   const gate = { etapa: 'matricula', matricula: '', aviso: null };
   const IDLE_MS = 30 * 60 * 1000;
   let idleT;
-  const ICONE_ERR = '⚠', ICONE_OK = '✓', ICONE_INFO = 'ℹ';
 
   function resetIdle() {
     clearTimeout(idleT);
@@ -567,7 +586,7 @@
     <span class="pw"><input type="password" id="${id}" autocomplete="${auto}" spellcheck="false">
     <button type="button" class="olho" data-olho="${id}" title="Mostrar senha" aria-label="Mostrar senha"><svg class="ico"><use href="#i-eye"/></svg></button></span></label>
     <div class="caps" data-caps>⚠ Caps Lock está ativado</div>`;
-  const msgHtml = (m, tipo) => `<p class="msg ${m ? tipo : ''}" id="gMsg" role="alert" aria-live="polite">${m ? `<span>${tipo === 'err' ? ICONE_ERR : tipo === 'ok' ? ICONE_OK : ICONE_INFO}</span><span>${esc(m)}</span>` : ''}</p>`;
+  const msgHtml = (m, tipo) => `<p class="msg ${m ? tipo : ''}" id="gMsg" role="alert" aria-live="polite">${m ? caixaAviso(m, tipo) : ''}</p>`;
   const passos = (n) => `<div class="passos" aria-hidden="true"><i class="${n >= 1 ? 'on' : ''}"></i><i class="${n >= 2 ? 'on' : ''}"></i></div>`;
 
   function renderGate(msg, tipo = 'err') {
@@ -633,7 +652,7 @@
   }
   function renderGateMsg(msg, tipo) {
     const el = $('#gMsg'); el.className = 'msg ' + tipo;
-    el.innerHTML = `<span>${tipo === 'err' ? ICONE_ERR : tipo === 'ok' ? ICONE_OK : ICONE_INFO}</span><span>${esc(msg)}</span>`;
+    el.innerHTML = caixaAviso(msg, tipo);
   }
 
   $('#gateCorpo').addEventListener('click', (e) => {
@@ -721,7 +740,7 @@
       ${campoSenha('aSenha', 'Senha de administrador', 'off')}
       <button class="btn primary" type="submit" data-rot="Entrar">Entrar</button>
       <button class="btn adm-cancelar" type="button" id="admCancelar">Cancelar</button>
-      <p class="msg ${msg ? 'err' : ''}" role="alert">${msg ? `<span>${ICONE_ERR}</span><span>${esc(msg)}</span>` : ''}</p></form>`;
+      <p class="msg ${msg ? 'err' : ''}" role="alert">${msg ? caixaAviso(msg, 'err') : ''}</p></form>`;
     if (msg) { const f = $('#admForm'); f.classList.add('shake'); }
     $('#aSenha').focus();
   }

@@ -533,8 +533,8 @@ body.no-login main{min-height:100vh;min-height:100dvh;display:flex;align-items:c
 .gate label.check{display:flex;align-items:center;gap:9px;font-weight:500;color:var(--muted);font-size:13.5px;margin:0 0 18px;cursor:pointer}
 .gate label.check input{margin:0;width:16px;height:16px;flex:none}
 .gate .btn.primary{height:48px;font-size:15px}
-.gate-adm{align-self:center;display:flex;align-items:center;gap:7px;margin-top:22px;padding:8px 12px;border:0;background:none;cursor:pointer;font:inherit;font-size:13px;color:var(--muted);border-radius:8px}
-.gate-adm:hover{color:var(--pri);background:#f1f5fd}.gate-adm .ico{width:16px;height:16px}
+.gate-adm{position:absolute;left:14px;bottom:14px;z-index:2;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;color:#fff;opacity:.4;transition:opacity .2s,background .2s,transform .3s}
+.gate-adm:hover,.gate-adm:focus-visible{opacity:1;background:rgba(255,255,255,.14);transform:rotate(45deg)}.gate-adm .ico{width:17px;height:17px}
 @media(max-width:760px){body.no-login main{padding:14px;align-items:flex-start}
   .gate:not(.hidden){grid-template-columns:1fr;min-height:0}
   .gate-marca{padding:24px 22px;text-align:center;align-items:center}.gate-logo{width:40px;height:40px;margin-bottom:10px}
@@ -600,3 +600,26 @@ body:has(#resultado:not(.hidden)) .sedes{opacity:.12}
 .gate{position:relative;z-index:1}
 /* cartao de login um pouco acima do centro, deixando as sedes aparecerem */
 @media(min-width:761px){body.no-login main{align-items:flex-start;padding-top:clamp(20px,8vh,90px)}}
+
+/* avisos: caixa com ícone na tela de acesso, nas janelas e nas notificações */
+.aviso-ico{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;font-style:normal}
+.aviso-ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.msg:not(:empty){display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:14px 0 0;padding:12px 14px;border-radius:12px;border:1px solid;text-align:left;font-size:13.5px;line-height:1.45;animation:aviso-entra .25s ease both}
+.msg b{display:block;font-size:14px;margin-bottom:1px}
+.msg.err{background:#fef3f2;border-color:#f6cbc7;color:#8f1d16}.msg.err .aviso-ico{background:#fcdedb;color:#c4281c}
+.msg.ok{background:#f0fbf4;border-color:#bfe8cc;color:#14532d}.msg.ok .aviso-ico{background:#d6f3e0;color:#15803d}
+.msg.info{background:#eff5ff;border-color:#c9dafb;color:#1e3a75}.msg.info .aviso-ico{background:#dce8fd;color:#1f55c4}
+.gate form:has(.msg.err) input[type=text],.gate form:has(.msg.err) input[type=password]{border-color:#e08a83;background:#fffafa}
+.gate .msg.err+.ajuda{display:none}
+p.erro:not(:empty){background:#fef3f2;border:1px solid #f6cbc7;border-radius:10px;padding:9px 12px;color:#8f1d16}
+.toast{top:calc(84px + env(safe-area-inset-top));bottom:auto;gap:12px;background:#fff;color:#1d2c4d;border:1px solid #dbe3f3;border-left:5px solid #1f55c4;border-radius:12px;padding:11px 18px 11px 12px;box-shadow:0 16px 40px -14px rgba(14,42,94,.45);width:max-content;max-width:min(520px,calc(100% - 24px));box-sizing:border-box;justify-content:flex-start;text-align:left;font-size:14px;line-height:1.45;animation:aviso-desce .25s ease both}
+.toast .aviso-ico{background:#e6eefe;color:#1f55c4}
+.toast.ok{background:#fff;border-left-color:#15803d}.toast.ok .aviso-ico{background:#dcf5e5;color:#15803d}
+.toast.err{background:#fff;border-left-color:#c4281c}.toast.err .aviso-ico{background:#fde3e1;color:#c4281c}
+.toast.hidden{display:none}
+@keyframes aviso-entra{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes aviso-desce{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
+@media(prefers-reduced-motion:reduce){.msg:not(:empty),.toast{animation:none}}
+@media(min-width:761px){.toast{left:auto;right:24px;transform:none;animation-name:aviso-lado}}
+@keyframes aviso-lado{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+@media(max-width:760px){.gate-adm{left:auto;bottom:auto;right:10px;top:10px}}
