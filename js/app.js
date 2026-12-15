@@ -28,7 +28,6 @@
     if (tipo !== 'err') return 'Atenção';
     if (/não está autorizada/i.test(msg)) return 'Acesso não liberado';
     if (/muitas/i.test(msg)) return 'Acesso bloqueado por alguns minutos';
-    if (/código/i.test(msg)) return 'Confira o código';
     if (/senha/i.test(msg)) return 'Confira a senha';
     return 'Não foi possível continuar';
   }
@@ -603,8 +602,7 @@
         <p class="ajuda">Ainda não tem acesso? Peça ao administrador para autorizar a sua matrícula.</p>`;
     } else if (gate.etapa === 'criar') {
       g.innerHTML = `${passos(2)}<h2>Primeiro acesso</h2>
-        <p>A matrícula <b>${esc(gate.matricula)}</b> está autorizada. Informe o código que o administrador entregou e crie a sua senha.</p>
-        <label>Código de primeiro acesso<input type="text" class="mat" id="gCodigo" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="8"></label>
+        <p>A matrícula <b>${esc(gate.matricula)}</b> está autorizada. Crie a sua senha para entrar.</p>
         ${campoSenha('gSenha', 'Nova senha', 'new-password')}
         <div class="forca" id="gForca" data-n="0"><i></i><i></i><i></i><i></i></div>
         <div class="forca-txt"><span id="gForcaTxt">Digite uma senha</span></div>
@@ -697,9 +695,7 @@
         if (!senha) return falhou('Digite a senha.', 'gSenha');
         if (gate.etapa === 'criar' && senha !== $('#gSenha2').value) return falhou('As senhas não conferem.', 'gSenha2');
         carregando(btn, true, gate.etapa === 'criar' ? 'Criando...' : 'Entrando...');
-        const codigo = gate.etapa === 'criar' ? $('#gCodigo').value.trim() : '';
-        if (gate.etapa === 'criar' && !codigo) return falhou('Informe o código de primeiro acesso.', 'gCodigo');
-        const r = await rpc(gate.etapa === 'criar' ? 'rf_criar_senha' : 'rf_entrar', { p_matricula: gate.matricula, p_senha: senha, ...(gate.etapa === 'criar' ? { p_codigo: codigo } : {}) });
+        const r = await rpc(gate.etapa === 'criar' ? 'rf_criar_senha' : 'rf_entrar', { p_matricula: gate.matricula, p_senha: senha });
         if (!r.ok) { carregando(btn, false); if (gate.etapa === 'criar') atualizarCriar(); return falhou(r.erro, 'gSenha'); }
         token = r.token; sessionStorage.setItem('rf_token', token);
         sessionStorage.setItem('rf_nome', r.nome); sessionStorage.setItem('rf_mat', gate.matricula); sessionStorage.setItem('rf_srv', r.servidores ? '1' : '0');
@@ -789,7 +785,7 @@
     const n = r.dados.length, sem = r.dados.filter((a) => !a.tem_senha).length;
     $('#admCorpo').innerHTML = `
       <div class="m-head"><h2><svg class="ico"><use href="#i-gear"/></svg> Autorizações</h2>
-        <p>Só as matrículas listadas aqui entram no sistema. Marque <b>Aba Servidores</b> apenas para quem calcula e gera o TXT. No primeiro acesso, a pessoa usa o código abaixo e cria a própria senha.</p></div>
+        <p>Só as matrículas listadas aqui entram no sistema. Marque <b>Aba Servidores</b> apenas para quem calcula e gera o TXT. No primeiro acesso, a pessoa informa a matrícula e cria a própria senha.</p></div>
       <form id="admAdd" class="adm-form">
         <label>Matrícula<input type="text" class="mat" id="aMat" autocomplete="off" required></label>
         <label>Nome<input type="text" id="aNome" placeholder="Nome da pessoa" autocomplete="off" required></label>
@@ -800,11 +796,10 @@
         <form id="admLote"><textarea id="aLote" rows="5" placeholder="DF0000000; NOME DA PESSOA" spellcheck="false"></textarea>
         <button class="btn" type="submit" data-rot="Autorizar lista">Autorizar lista</button></form></details>
       <div class="info" style="padding:8px 0 0"><svg class="ico"><use href="#i-info"/></svg><span>${n} autorizada(s)${sem ? ` • ${sem} aguardando o primeiro acesso` : ''}</span></div>
-      ${sem ? '<button class="btn sm" type="button" data-codigos style="margin-top:8px">Baixar códigos (CSV)</button>' : ''}
       <div class="tablewrap"><table><thead><tr><th>Matrícula</th><th>Nome</th><th>Aba Servidores</th><th>Situação</th><th class="ctr">Ações</th></tr></thead><tbody>
         ${r.dados.map((a) => `<tr class="${a.matricula === destacar ? 'novo' : ''}"><td>${esc(a.matricula)}</td><td>${esc(a.nome)}</td>
           <td><input type="checkbox" data-acesso="${esc(a.matricula)}" ${a.servidores ? 'checked' : ''} title="Acesso à aba Servidores"></td>
-          <td>${a.tem_senha ? '<span class="badge b-ok">Senha criada</span>' : `<span class="badge b-warn">Código: ${esc(a.codigo)}</span>`}</td>
+          <td>${a.tem_senha ? '<span class="badge b-ok">Senha criada</span>' : '<span class="badge b-warn">Aguardando 1º acesso</span>'}</td>
           <td class="ctr" style="white-space:nowrap">
             ${a.tem_senha ? `<button class="btn sm" data-redef="${esc(a.matricula)}" title="Apaga a senha; a pessoa cria outra no próximo acesso">Redefinir senha</button>` : ''}
             <button class="btn sm danger" data-rev="${esc(a.matricula)}">Revogar</button></td></tr>`).join('')
@@ -817,11 +812,6 @@
     else if (c.isConnected) c.checked = !c.checked;
   });
   $('#admCorpo').addEventListener('click', async (e) => {
-    if (e.target.closest('[data-codigos]')) {
-      const r = await admChamar('rf_adm_listar', {}); if (!r) return;
-      const limpo = (v) => String(v).replace(/[;\r\n]+/g, ' ').replace(/^[=+\-@]/, "'$&");
-      return Txt.baixar('codigos_primeiro_acesso.csv', '\ufeff' + ['matricula;nome;codigo', ...r.dados.filter((a) => !a.tem_senha).map((a) => [a.matricula, a.nome, a.codigo].map(limpo).join(';'))].join('\r\n'));
-    }
     const rv = e.target.closest('[data-rev]'), rd = e.target.closest('[data-redef]');
     if (rv) {
       if (!confirm(`Revogar o acesso da matrícula ${rv.dataset.rev}?\nA senha e as sessões abertas dela serão apagadas.`)) return;
