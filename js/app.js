@@ -796,14 +796,15 @@
         <form id="admLote"><textarea id="aLote" rows="5" placeholder="DF0000000; NOME DA PESSOA" spellcheck="false"></textarea>
         <button class="btn" type="submit" data-rot="Autorizar lista">Autorizar lista</button></form></details>
       <div class="info" style="padding:8px 0 0"><svg class="ico"><use href="#i-info"/></svg><span>${n} autorizada(s)${sem ? ` • ${sem} aguardando o primeiro acesso` : ''}</span></div>
-      <div class="tablewrap"><table><thead><tr><th>Matrícula</th><th>Nome</th><th>Aba Servidores</th><th>Situação</th><th class="ctr">Ações</th></tr></thead><tbody>
+      <div class="tablewrap"><table><thead><tr><th>Matrícula</th><th>Nome</th><th>Aba Servidores</th><th>Situação</th><th>Último acesso</th><th class="ctr">Ações</th></tr></thead><tbody>
         ${r.dados.map((a) => `<tr class="${a.matricula === destacar ? 'novo' : ''}"><td>${esc(a.matricula)}</td><td>${esc(a.nome)}</td>
           <td><input type="checkbox" data-acesso="${esc(a.matricula)}" ${a.servidores ? 'checked' : ''} title="Acesso à aba Servidores"></td>
           <td>${a.tem_senha ? '<span class="badge b-ok">Senha criada</span>' : '<span class="badge b-warn">Aguardando 1º acesso</span>'}</td>
+          <td style="white-space:nowrap">${a.ultimo_acesso ? esc(new Date(a.ultimo_acesso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })) : '<span class="muted">Nunca entrou</span>'}</td>
           <td class="ctr" style="white-space:nowrap">
             ${a.tem_senha ? `<button class="btn sm" data-redef="${esc(a.matricula)}" title="Apaga a senha; a pessoa cria outra no próximo acesso">Redefinir senha</button>` : ''}
             <button class="btn sm danger" data-rev="${esc(a.matricula)}">Revogar</button></td></tr>`).join('')
-          || '<tr><td colspan="5" class="vazio">Nenhuma matrícula autorizada ainda. Use o formulário acima.</td></tr>'}
+          || '<tr><td colspan="6" class="vazio">Nenhuma matrícula autorizada ainda. Use o formulário acima.</td></tr>'}
       </tbody></table></div>`;
   }
   $('#admCorpo').addEventListener('change', async (e) => {
