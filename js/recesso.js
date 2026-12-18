@@ -144,7 +144,6 @@
     const nCom = R.filter((r) => !r.semFicha).length;
     const linhas = R.filter((r) => (conf.quem === 'todos' || (conf.quem === 'sem') === !!r.semFicha) && (!conf.soAvisos || r.avisos.length || r.erros.length));
     el.innerHTML = `
-      <div class="conf-nota"><svg class="ico"><use href="#i-lock"/></svg><span><b>Confira antes de usar.</b> O sistema cruza as fichas com a escala, a base salarial e os parâmetros que estão no banco. Compare o primeiro TXT com o da planilha antes de subir no Oracle.</span></div>
       <ol class="conf-req">${pr.map((x) => `<li class="${x.ok ? 'ok' : 'falta'}"><span class="mk">${x.ok ? '✓' : '!'}</span><div><b>${x.t}</b><small>${X.esc(x.d)}</small></div>${x.ok ? '' : `<button class="btn sm" data-ir="${x.ir}">${x.ir === 'fichas' ? 'Ir para Importar' : 'Preencher'}</button>`}</li>`).join('')}</ol>
       <div class="filters">
         <div class="field"><span>Mês de referência</span>
