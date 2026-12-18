@@ -623,3 +623,13 @@ p.erro:not(:empty){background:#fef3f2;border:1px solid #f6cbc7;border-radius:10p
 @media(min-width:761px){.toast{left:auto;right:24px;transform:none;animation-name:aviso-lado}}
 @keyframes aviso-lado{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
 @media(max-width:760px){.gate-adm{left:auto;bottom:auto;right:10px;top:10px}}
+
+/* escala: dias de pecúnia e de compensação de cada pessoa */
+#vEscala .esc-txt{max-width:400px;min-width:260px}
+.dg{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:3px 0}
+.dg-rot{flex:none;min-width:104px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#4a5b7c}.dg-rot b{margin-left:3px}
+.dg i,.dg-leg i{font-style:normal;font-size:12px;font-weight:600;padding:2px 8px;border-radius:7px;white-space:nowrap}
+.dg-pec i,.dg-leg i.pec{background:#dff3e6;color:#14653a}.dg-comp i,.dg-leg i.comp{background:#fff0d6;color:#8a5a00}
+.dg-leg{display:inline-flex;gap:6px;margin-right:12px;vertical-align:middle}
+.esc-txt small{display:block;margin-top:2px}
+@media(max-width:720px){#vEscala .esc-txt{min-width:0}.dg-rot{min-width:0;width:100%}}

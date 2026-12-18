@@ -134,12 +134,14 @@
       if (somaPec > capMin) r.avisos.push(`Pecúnia (${hm(somaPec)}) passa do teto do mês (${hm(capMin)}): pagas só ${hm(capMin)}.`);
 
       const base = plan.baseDe(m);
-      if (base == null) { r.erros.push('Matrícula não encontrada na Base_Dados (sem base salarial).'); r.valor = 0; r.ir = 0; continue; }
-      if (!base) r.erros.push('Base de cálculo zerada (nenhuma das 76 rubricas).');
+      const vhFixo = p && p.valorHora > 0 ? p.valorHora : 0;   // valor da hora informado à mão na Escala: dispensa a base salarial
+      if (base == null && !vhFixo) { r.erros.push('Matrícula não encontrada na Base_Dados (sem base salarial).'); r.valor = 0; r.ir = 0; continue; }
+      if (!base && !vhFixo) r.erros.push('Base de cálculo zerada (nenhuma das 76 rubricas).');
+      if (vhFixo) r.avisos.push(`Valor da hora informado manualmente na Escala: ${brl(vhFixo)} (a base salarial não foi usada).`);
       const mult = /1[,.]5/.test(String(p?.adicional || '')) ? plan.params.mult15 : plan.params.mult2;
-      const vh = arred(base / plan.params.divisor * mult, 4);
+      const vh = vhFixo ? arred(vhFixo, 4) : arred(base / plan.params.divisor * mult, 4);
       const H = Math.floor(pecMin / 60), M = pecMin - H * 60;
-      r.base = base; r.vh = vh; r.horas = H; r.minutos = M; r.horasPec = pecMin;
+      r.base = base || 0; r.vh = vh; r.horas = H; r.minutos = M; r.horasPec = pecMin;
       r.valor = arred(H * vh + M * (vh / 60), 2);
       r.ir = irDe(r.valor, conf.ir, plan.params.aliquota, plan.params.tabelaIR);
       r.liquido = arred(r.valor - r.ir, 2);
@@ -185,6 +187,21 @@
     const esc = new Set(datasDe(r.escala_texto || ''));
     if (esc.size && (esc.size !== per.length || per.some((d) => !esc.has(d)))) msg.push('as datas da escala do Painel são diferentes das da portaria');
     return msg;
+  }
+  // Dia a dia de cada pessoa: quais datas da escala são pecúnia e quais são compensação.
+  // Com a portaria importada as datas de compensação são as exatas; sem ela, a compensação do Painel é estimada nos últimos dias de cada mês.
+  function diasEscala(r) {
+    const port = !!(r && r.portaria_periodo);
+    const chave = (dm) => ((mesDe(dm) + 5) % 12) * 100 + (+dm.slice(0, 2));
+    const lista = (port ? datasDe(r.portaria_periodo) : [...parseEscala(r && r.escala_texto)]).sort((a, b) => chave(a) - chave(b));
+    const exato = port && r.comp_datas != null;
+    let comp = new Set();
+    if (exato) comp = new Set(datasDe(r.comp_datas));
+    else for (const [mes, campo] of [[12, 'comp_dez'], [1, 'comp_jan']]) {
+      const doMes = lista.filter((d) => mesDe(d) === mes), n = Math.min(+(r && r[campo]) || 0, doMes.length);
+      doMes.slice(doMes.length - n).forEach((d) => comp.add(d));
+    }
+    return { dias: lista.map((dm) => ({ dm, mod: comp.has(dm) ? 'comp' : 'pec' })), estimado: !exato && comp.size > 0 };
   }
   const normNome = (s) => String(s == null ? '' : s).replace(/\ufffd/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\(.*?\)/g, '').replace(/[^A-Z]/g, '');
   function lev(a, b) {
@@ -247,7 +264,7 @@
       painel.set(m, { mat: m, area: r.area, unidade: r.unidade, secao: r.secao, escala: port ? new Set(datasDe(r.portaria_periodo)) : parseEscala(r.escala_texto), escalaTexto: r.escala_texto,
         compDatas: port && r.comp_datas != null ? new Set(datasDe(r.comp_datas)) : null, periodoPort: port ? datasDe(r.portaria_periodo) : null, divPort: divPortaria(r),
         comp: { 12: +r.comp_dez || 0, 1: +r.comp_jan || 0 }, pec: { 12: +r.pec_dez || 0, 1: +r.pec_jan || 0 },
-        adicional: r.adicional === '1.5x' ? '1,5x (50%)' : '2x (100%)', hePrev: +r.he_previas || 0, linhas: 1, nome: r.nome || '' });
+        adicional: r.adicional === '1.5x' ? '1,5x (50%)' : '2x (100%)', hePrev: +r.he_previas || 0, valorHora: +r.valor_hora > 0 ? +r.valor_hora : 0, linhas: 1, nome: r.nome || '' });
     }
     const tot = new Map((totais || []).map((t) => [normMat(t.matricula), t]));
     return { painel, rubricas: (param.rubricas || []).map((x) => x.codigo), nBase: tot.size,
@@ -328,5 +345,5 @@
   }
 
 
-  root.Folha = { datasDe, divPortaria, casarNomes, importarPortaria, PARAM_PADRAO, cfgDe, montarPlano, abrirPlanilha, temAba, importarParametros, importarEscala, importarBase, CFG_PADRAO, TABELA_IR, normMat, parseEscala, lerPlanilha, calcular, gerarTxt, fmtValor, hm, brl, arred };
+  root.Folha = { datasDe, diasEscala, divPortaria, casarNomes, importarPortaria, PARAM_PADRAO, cfgDe, montarPlano, abrirPlanilha, temAba, importarParametros, importarEscala, importarBase, CFG_PADRAO, TABELA_IR, normMat, parseEscala, lerPlanilha, calcular, gerarTxt, fmtValor, hm, brl, arred };
 })(window);
