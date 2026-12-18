@@ -633,3 +633,7 @@ p.erro:not(:empty){background:#fef3f2;border:1px solid #f6cbc7;border-radius:10p
 .dg-leg{display:inline-flex;gap:6px;margin-right:12px;vertical-align:middle}
 .esc-txt small{display:block;margin-top:2px}
 @media(max-width:720px){#vEscala .esc-txt{min-width:0}.dg-rot{min-width:0;width:100%}}
+
+/* horas em pecúnia acima do teto mensal */
+td.acima{color:#b42318;font-weight:700;background:#fff3f1}
+.acima-txt{color:#b42318}

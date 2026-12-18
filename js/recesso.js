@@ -157,6 +157,7 @@
         ${temTeste ? `<div class="field"><span>Simular como</span><div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfSim"><option value="12" ${conf.sim === 12 ? 'selected' : ''}>Dezembro (layout de dez)</option><option value="1" ${conf.sim === 1 ? 'selected' : ''}>Janeiro (layout de jan)</option></select></div></div>` : ''}
         <div class="spacer"></div>
         <button class="btn" id="cfCsv" ${R.length ? '' : 'disabled'}>Conferência (CSV)</button>
+        <button class="btn" id="cfComp" ${R.length ? '' : 'disabled'} title="Nome, total de horas e os dias realizados em compensação, de todo o recesso">Relatório de compensação (Excel)</button>
         <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>${cm ? 'Gerar TXTs (um por mês)' : 'Gerar TXT' + (conf.mes ? ' — ' + X.nomeMes(conf.mes) : '')}</button>
       </div>
       ${temTeste ? '<div class="conf-teste"><b>MODO TESTE.</b> Estas fichas não são de dezembro/janeiro: o sistema trata os dias delas como se fossem do mês escolhido em “Simular como”, só para ver o cálculo funcionando. O TXT gerado assim <u>não vale</u> para o Oracle.</div>' : ''}
@@ -181,9 +182,37 @@
         <label class="check"><input type="checkbox" id="cfSo" ${conf.soAvisos ? 'checked' : ''}> Só com aviso ou erro</label>
       </div>
       <div class="tablewrap"><table class="cf stack">
-        <thead><tr><th></th><th>Matrícula</th><th>Servidor(a)</th>${cm ? '<th>Mês</th>' : ''}<th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
-        <tbody>${linhas.map((r) => linhaConf(r, cm)).join('') || '<tr><td colspan="11" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
+        <thead><tr><th></th><th>Matrícula</th><th>Servidor(a)</th>${cm ? '<th>Mês</th>' : ''}<th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num" title="Horas em pecúnia que passaram do teto mensal e não são pagas">Acima do teto</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
+        <tbody>${linhas.map((r) => linhaConf(r, cm)).join('') || '<tr><td colspan="12" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
       </table></div>`}`;
+  }
+
+  // Relatório final: por pessoa, dias e horas realizados em compensação (todo o recesso, dezembro e janeiro juntos).
+  function relatorioCompensacao() {
+    if (!conf.plan) return X.toast('Aguarde o cálculo terminar.', 'err');
+    const todos = meses(), rec = todos.filter(ehRecesso), ms = (rec.length ? rec : todos).slice().sort(), teste = !rec.length;
+    const fm = fichasMap(), por = new Map();
+    for (const m of ms) {
+      for (const r of Folha.calcular(conf.plan, fm, { mes: m, mesNum: numDe(m), simulado: !ehRecesso(m), regra: conf.regra, cfg: conf.cfg })) {
+        const nDias = r.dias.filter((d) => d.mod === 'comp').length;
+        if (!r.tem || !nDias) continue;
+        const p = por.get(r.mat) || { mat: r.mat, nome: r.nome, unidade: r.unidade, dez: 0, jan: 0, dDez: 0, dJan: 0, det: [] };
+        if (!p.nome && r.nome) p.nome = r.nome;
+        if (numDe(m) === 12) { p.dez += r.compMin; p.dDez += nDias; } else { p.jan += r.compMin; p.dJan += nDias; }
+        for (const d of r.dias) if (d.mod === 'comp') p.det.push(`${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)} (${hm(d.valido)})`);
+        por.set(r.mat, p);
+      }
+    }
+    const lista = [...por.values()].sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+    if (!lista.length) return X.toast('Nenhuma hora de compensação encontrada nas fichas enviadas.', 'err');
+    const tM = lista.reduce((a, p) => a + p.dez + p.jan, 0), agora = new Date();
+    const blob = Planilha.compensacao(lista, {
+      titulo: 'Relatório de compensação' + (teste ? ' — MODO TESTE' : ''),
+      subtitulo: `Gerado em ${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · horas contadas como no pagamento: até 6h por dia e só dias dentro da escala`,
+      grupoA: 'DEZEMBRO', grupoB: 'JANEIRO',
+    });
+    Planilha.baixar(`relatorio_compensacao${teste ? '_TESTE' : ''}.xlsx`, blob);
+    X.toast(`Relatório gerado: ${lista.length} servidor(es), ${hm(tM)} em compensação${teste ? ' (MODO TESTE)' : ''}.`, 'ok');
   }
 
   const comFora = (lista) => lista.filter((r) => r.fora && r.fora.length);
@@ -197,19 +226,19 @@
   function linhaConf(r, cm) {
     const chave = r.mat + '|' + r.mesRef, ab = conf.aberto.has(chave);
     const sit = r.erros.length ? '<span class="badge b-err">Erro</span>' : r.fora && r.fora.length ? '<span class="badge b-err">Dia fora da escala</span>' : r.avisos.length ? `<span class="badge b-warn">${r.avisos.length} aviso(s)</span>` : r.semFicha ? '<span class="badge b-info">Sem ficha</span>' : '<span class="badge b-ok">OK</span>';
-    const det = ab ? `<tr class="det"><td colspan="11"><div class="cf-det">
+    const det = ab ? `<tr class="det"><td colspan="12"><div class="cf-det">
         ${[...r.erros.map((x) => `<p class="cf-e">⛔ ${X.esc(x)}</p>`), ...r.avisos.map((x) => `<p class="cf-a">⚠ ${X.esc(x)}</p>`)].join('')}
         ${r.dias.length ? `<table class="dias"><thead><tr><th>Data</th><th class="num">Trabalhado</th><th class="num">Válido</th><th>Modalidade</th></tr></thead><tbody>
           ${r.dias.map((d) => `<tr class="${d.foraEscala ? 'fora' : ''}"><td class="dt">${X.br(d.dia)}</td><td class="num">${hm(d.minutos)}</td><td class="num"><b>${d.foraEscala ? '—' : hm(d.valido)}</b>${!d.foraEscala && d.minutos > d.valido ? ' <span class="muted small">(+' + hm(d.minutos - d.valido) + ' excedente)</span>' : ''}</td>
             <td>${d.foraEscala ? '<span class="badge b-err">Fora da escala: não pago</span>' : d.mod === 'comp' ? 'Compensação' : 'Pecúnia'}</td></tr>`).join('')}
           </tbody></table>` : ''}
-        ${r.base != null ? `<p class="muted small">Teto do mês: ${hm(r.capMin)} · soma em pecúnia: ${hm(r.somaPecMin)} · compensação: ${hm(r.compMin)} · valor da hora: ${Folha.brl(r.vh)}</p>` : ''}
+        ${r.base != null ? `<p class="muted small">Teto do mês: ${hm(r.capMin)} · soma em pecúnia: ${hm(r.somaPecMin)}${r.acimaTeto > 0 ? ` · <b class="acima-txt">acima do teto (não pago): ${hm(r.acimaTeto)}</b>` : ''} · compensação: ${hm(r.compMin)} · valor da hora: ${Folha.brl(r.vh)}</p>` : ''}
       </div></td></tr>` : '';
     return `<tr class="${r.erros.length || (r.fora && r.fora.length) ? 'cf-erro' : ''}">
       <td class="chk"><button class="f-toggle sm ${ab ? 'on' : ''}" data-cfabrir="${X.esc(chave)}" title="Ver dias"><svg class="ico"><use href="#i-chev-r"/></svg></button></td>
       <td data-l="Matrícula">${X.esc(r.mat)}</td><td class="nome">${X.esc(r.nome) || '<span class="muted">—</span>'}</td>${cm ? `<td data-l="Mês">${X.nomeMes(r.mesRef)}</td>` : ''}
       <td class="num" data-l="Dias">${r.dias.length || '—'}</td><td class="num" data-l="Compensação">${r.dias.length ? r.dias.filter((d) => d.mod === 'comp').length : '—'}</td>
-      <td class="num" data-l="Horas em pecúnia">${r.horasPec != null ? hm(r.horasPec) : '—'}</td><td class="num" data-l="Valor/hora">${r.vh != null ? cfmt(r.vh) : '—'}</td>
+      <td class="num" data-l="Horas em pecúnia">${r.horasPec != null ? hm(r.horasPec) : '—'}</td><td class="num ${r.acimaTeto > 0 ? 'acima' : ''}" data-l="Acima do teto">${r.acimaTeto > 0 ? '+' + hm(r.acimaTeto) : '—'}</td><td class="num" data-l="Valor/hora">${r.vh != null ? cfmt(r.vh) : '—'}</td>
       <td class="num" data-l="Bruto"><b>${r.valor != null && r.base != null ? cfmt(r.valor) : '—'}</b></td><td class="num" data-l="IR">${r.valor != null && r.base != null ? cfmt(r.ir) : '—'}</td><td data-l="Situação">${sit}</td></tr>${det}`;
   }
 
@@ -541,6 +570,7 @@
           }
           return n ? X.toast(gerados > 1 ? `${gerados} TXTs gerados (um por mês), ${n} lançamento(s).` : `TXT gerado: ${n} servidor(es).`, 'ok') : X.toast('Nada para gerar.', 'err');
         }
+        if (t.closest('#cfComp')) return relatorioCompensacao();
         if (t.closest('#cfCsv')) {
           const L = ['mes;matricula;servidor;dias;comp;horas_pecunia;valor_hora;bruto;ir;situacao'];
           for (const r of conf.res) L.push([r.mesRef, r.mat, r.nome, r.dias.length, r.dias.filter((d) => d.mod === 'comp').length, r.horasPec != null ? hm(r.horasPec) : '', String(r.vh ?? '').replace('.', ','), String(r.valor ?? '').replace('.', ','), String(r.ir ?? '').replace('.', ','), [...r.erros, ...r.avisos].join(' | ')].join(';'));

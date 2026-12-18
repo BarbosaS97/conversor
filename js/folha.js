@@ -130,8 +130,8 @@
       const somaPec = dias.filter((d) => d.mod === 'pec').reduce((a, d) => a + d.valido, 0);
       const capMin = Math.max(0, mesNum === 12 ? plan.params.limiteH - (p ? p.hePrev : 0) : plan.params.limiteH) * 60;
       const pecMin = Math.min(somaPec, capMin);
-      r.somaPecMin = somaPec; r.capMin = capMin; r.pecMin = pecMin; r.compMin = dias.filter((d) => d.mod === 'comp').reduce((a, d) => a + d.valido, 0);
-      if (somaPec > capMin) r.avisos.push(`Pecúnia (${hm(somaPec)}) passa do teto do mês (${hm(capMin)}): pagas só ${hm(capMin)}.`);
+      r.somaPecMin = somaPec; r.capMin = capMin; r.pecMin = pecMin; r.acimaTeto = Math.max(0, somaPec - capMin); r.compMin = dias.filter((d) => d.mod === 'comp').reduce((a, d) => a + d.valido, 0);
+      if (somaPec > capMin) r.avisos.push(`Pecúnia (${hm(somaPec)}) passa do teto do mês (${hm(capMin)}): pagas só ${hm(capMin)}; ${hm(somaPec - capMin)} acima do teto não são pagas.`);
 
       const base = plan.baseDe(m);
       const vhFixo = p && p.valorHora > 0 ? p.valorHora : 0;   // valor da hora informado à mão na Escala: dispensa a base salarial
