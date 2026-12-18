@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Folhas">
-<link rel="stylesheet" href="css/style.css?v=19">
+<link rel="stylesheet" href="css/style.css?v=21">
 </head>
 <body>
 
@@ -208,14 +208,14 @@
 <!-- worker como script comum: o pdf.js o usa na própria página (funciona também abrindo o arquivo direto do disco) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script>if(!window.supabase||!window.pdfjsLib)document.addEventListener("DOMContentLoaded",()=>alert("Não foi possível carregar as bibliotecas externas (Supabase/pdf.js). Verifique a internet ou bloqueio de CDN."));</script>
-<script src="js/config.js?v=19"></script>
-<script src="js/parser.js?v=19"></script>
-<script src="js/txt.js?v=19"></script>
+<script src="js/config.js?v=21"></script>
+<script src="js/parser.js?v=21"></script>
+<script src="js/txt.js?v=21"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="js/folha.js?v=19"></script>
-<script src="js/planilha.js?v=19"></script>
-<script src="js/recesso.js?v=19"></script>
-<script src="js/app.js?v=19"></script>
+<script src="js/folha.js?v=21"></script>
+<script src="js/planilha.js?v=21"></script>
+<script src="js/recesso.js?v=21"></script>
+<script src="js/app.js?v=21"></script>
 <script>if("serviceWorker"in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body>
 </html>

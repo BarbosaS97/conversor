@@ -156,6 +156,7 @@
         ${temTeste ? `<div class="field"><span>Simular como</span><div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfSim"><option value="12" ${conf.sim === 12 ? 'selected' : ''}>Dezembro (layout de dez)</option><option value="1" ${conf.sim === 1 ? 'selected' : ''}>Janeiro (layout de jan)</option></select></div></div>` : ''}
         <div class="spacer"></div>
         <button class="btn" id="cfCsv" ${R.length ? '' : 'disabled'}>Conferência (CSV)</button>
+        <button class="btn" id="cfXls" ${R.length ? '' : 'disabled'} title="Planilha com dezembro e janeiro juntos: uma aba de conferência e uma de dias para cada mês">Conferência (Excel)</button>
         <button class="btn" id="cfComp" ${R.length ? '' : 'disabled'} title="Nome, total de horas e os dias realizados em compensação, de todo o recesso">Relatório de compensação (Excel)</button>
         <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>${cm ? 'Gerar TXTs (um por mês)' : 'Gerar TXT' + (conf.mes ? ' — ' + X.nomeMes(conf.mes) : '')}</button>
       </div>
@@ -212,6 +213,55 @@
     });
     Planilha.baixar(`relatorio_compensacao${teste ? '_TESTE' : ''}.xlsx`, blob);
     X.toast(`Relatório gerado: ${lista.length} servidor(es), ${hm(tM)} em compensação${teste ? ' (MODO TESTE)' : ''}.`, 'ok');
+  }
+
+  // Conferência em Excel: dezembro e janeiro juntos, cada mês em sua aba (resumo) seguida da aba com os dias do mês.
+  // Respeita os filtros da tela (com/sem ficha, só com aviso ou erro); o mês escolhido na tela não importa.
+  function conferenciaExcel() {
+    if (!conf.plan) return X.toast('Aguarde o cálculo terminar.', 'err');
+    const todos = meses(), rec = todos.filter(ehRecesso), ms = (rec.length ? rec : todos).slice().sort(), teste = !rec.length;
+    const fm = fichasMap(), agora = new Date();
+    const quando = `${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    const filtro = [conf.quem === 'com' ? 'servidores com ficha enviada' : conf.quem === 'sem' ? 'servidores ainda sem ficha' : 'todos os servidores', conf.soAvisos ? 'só com aviso ou erro' : ''].filter(Boolean).join(' · ');
+    const sufixo = teste ? ' (MODO TESTE)' : '', aviso = teste ? ' · MODO TESTE: não vale para o Oracle' : '';
+    const sem = (d) => new Date(d.dia + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+    const situ = (r) => (r.erros.length || r.avisos.length ? [...r.erros.map((x) => 'ERRO: ' + x), ...r.avisos].join('\n') : r.semFicha ? 'Sem ficha enviada' : 'OK');
+    const temValor = (r) => r.valor != null && r.base != null;
+    const abas = []; let nLin = 0, nDias = 0;
+    for (const m of ms) {
+      const R = Folha.calcular(conf.plan, fm, { mes: m, mesNum: numDe(m), simulado: !ehRecesso(m), regra: conf.regra, cfg: conf.cfg })
+        .filter((r) => (conf.quem === 'todos' || (conf.quem === 'sem') === !!r.semFicha) && (!conf.soAvisos || r.avisos.length || r.erros.length))
+        .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
+      if (!R.length) continue;
+      const rot = X.nomeMes(m), nome = rot.replace(/\s*\/\s*/g, ' '), sub = `Gerado em ${quando} · ${rot} · ${filtro}${aviso}`;
+      const noTxt = R.filter((r) => !r.erros.length && r.valor > 0), soma = (k) => noTxt.reduce((a, r) => a + (r[k] || 0), 0);
+      const nComp = (r) => r.dias.filter((d) => d.mod === 'comp').length;
+      abas.push({
+        nome, titulo: `Conferência do recesso — ${rot}${sufixo}`, subtitulo: sub,
+        colunas: [{ rot: 'Matrícula', larg: 14, tipo: 'txt' }, { rot: 'Servidor(a)', larg: 38, tipo: 'txt' }, { rot: 'Unidade', larg: 16, tipo: 'txt' }, { rot: 'Dias', larg: 7, tipo: 'int' }, { rot: 'Comp.', larg: 7, tipo: 'int' },
+          { rot: 'Horas em pecúnia', larg: 12, tipo: 'hora' }, { rot: 'Acima do teto', larg: 11, tipo: 'hora' }, { rot: 'Valor da hora', larg: 14, tipo: 'brl' }, { rot: 'Bruto', larg: 15, tipo: 'brl' }, { rot: 'IR', larg: 14, tipo: 'brl' }, { rot: 'Líquido', larg: 15, tipo: 'brl' },
+          { rot: 'Situação (avisos e erros)', larg: 60, tipo: 'wrap' }],
+        linhas: R.map((r) => ({ erro: r.erros.length > 0 || !!(r.fora && r.fora.length),
+          v: [r.mat, r.nome, r.unidade, r.dias.length || null, r.dias.length ? nComp(r) : null, r.horasPec != null ? r.horasPec : null, r.acimaTeto > 0 ? r.acimaTeto : null,
+            r.vh != null ? r.vh : null, temValor(r) ? r.valor : null, temValor(r) ? r.ir : null, temValor(r) ? r.liquido : null, situ(r)] })),
+        total: ['TOTAL NO TXT', `${noTxt.length} servidor(es)`, '', noTxt.reduce((a, r) => a + r.dias.length, 0), noTxt.reduce((a, r) => a + nComp(r), 0), soma('horasPec'), soma('acimaTeto'), '', soma('valor'), soma('ir'), soma('liquido'), 'Só quem entra no TXT (sem erro e com valor)'],
+      });
+      const dias = R.flatMap((r) => r.dias.map((d) => ({ r, d })));
+      abas.push({
+        nome: ('Dias ' + nome).slice(0, 31), titulo: `Dias de cada servidor — ${rot}${sufixo}`, subtitulo: sub + ' · horas válidas: até 6h por dia',
+        colunas: [{ rot: 'Matrícula', larg: 14, tipo: 'txt' }, { rot: 'Servidor(a)', larg: 38, tipo: 'txt' }, { rot: 'Data', larg: 12, tipo: 'centro' }, { rot: 'Dia', larg: 7, tipo: 'centro' },
+          { rot: 'Trabalhado', larg: 12, tipo: 'hora' }, { rot: 'Válido', larg: 10, tipo: 'hora' }, { rot: 'Modalidade', larg: 24, tipo: 'centro' }, { rot: 'Observação', larg: 44, tipo: 'wrap' }],
+        linhas: dias.map(({ r, d }) => ({ erro: !!d.foraEscala,
+          v: [r.mat, r.nome, X.br(d.dia), sem(d), d.minutos, d.foraEscala ? null : d.valido,
+            d.foraEscala ? 'Fora da escala (não pago)' : d.mod === 'comp' ? 'Compensação' : 'Pecúnia',
+            d.foraEscala ? 'Dia não está na escala: não conta para pagamento nem compensação' : d.minutos > d.valido ? `Excedente de ${hm(d.minutos - d.valido)} não conta (limite de 6h por dia)` : ''] })),
+        total: null,
+      });
+      nLin += R.length; nDias += dias.length;
+    }
+    if (!abas.length) return X.toast('Nada para exportar com os filtros atuais.', 'err');
+    Planilha.baixar(`conferencia_recesso${teste ? '_TESTE' : ''}.xlsx`, Planilha.livro(abas));
+    X.toast(`Conferência gerada: ${abas.length / 2} mês(es), ${nLin} linha(s) e ${nDias} dia(s).`, 'ok');
   }
 
   const comFora = (lista) => lista.filter((r) => r.fora && r.fora.length);
@@ -570,6 +620,7 @@
           return n ? X.toast(gerados > 1 ? `${gerados} TXTs gerados (um por mês), ${n} lançamento(s).` : `TXT gerado: ${n} servidor(es).`, 'ok') : X.toast('Nada para gerar.', 'err');
         }
         if (t.closest('#cfComp')) return relatorioCompensacao();
+        if (t.closest('#cfXls')) return conferenciaExcel();
         if (t.closest('#cfCsv')) {
           const L = ['mes;matricula;servidor;dias;comp;horas_pecunia;valor_hora;bruto;ir;situacao'];
           for (const r of conf.res) L.push([r.mesRef, r.mat, r.nome, r.dias.length, r.dias.filter((d) => d.mod === 'comp').length, r.horasPec != null ? hm(r.horasPec) : '', String(r.vh ?? '').replace('.', ','), String(r.valor ?? '').replace('.', ','), String(r.ir ?? '').replace('.', ','), [...r.erros, ...r.avisos].join(' | ')].join(';'));

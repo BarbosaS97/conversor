@@ -1,5 +1,8 @@
-/* Planilha do relatório de compensação: gera um .xlsx formatado (título, cabeçalhos agrupados, larguras, horas em hh:mm,
-   linha de total, filtro e cabeçalho congelado), sem depender de biblioteca. Abre no Excel 2007 ou mais novo. */
+/* Gerador de planilhas .xlsx formatadas (título, cabeçalhos agrupados, larguras, horas em hh:mm, valores em R$, linha de total,
+   filtro e cabeçalho congelado, várias abas), sem depender de biblioteca. Abre no Excel 2007 ou mais novo.
+   Planilha.livro([aba, ...]) devolve um Blob; Planilha.baixar(nome, blob) faz o download.
+   aba = { nome, titulo, subtitulo, grupos: [[rótulo, colunaIni, colunaFim], ...], colunas: [{ rot, larg, tipo }], linhas: [{ v: [...], erro }], total: [...] }
+   tipo: txt | centro | wrap | int | hora (minutos) | dec | brl */
 (function (root) {
   'use strict';
   const enc = new TextEncoder();
@@ -28,99 +31,124 @@
     return new Blob([...partes, ...central, new Uint8Array(fim.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
-  // ----- estilos (índices usados nas células) -----
-  const S = { TIT: 1, SUB: 2, CAB: 3, GRP: 4, TXT: 5, NUM: 6, HORA: 7, DEC: 8, DET: 9, TTXT: 10, TNUM: 11, THORA: 12, TDEC: 13, VAZIO: 14 };
-  const ESTILOS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  // ----- estilos: 0 padrão · 1 título · 2 subtítulo · 3 cabeçalho · 4 grupo · depois 3 variações (normal, erro, total) x 7 tipos -----
+  const TIPOS = ['txt', 'centro', 'wrap', 'int', 'hora', 'dec', 'brl'];
+  const VARS = { normal: 0, erro: 1, total: 2 };
+  const estilo = (variante, tipo) => 5 + VARS[variante] * TIPOS.length + TIPOS.indexOf(tipo);
+  const FMT = { int: 1, dec: 2, hora: 164, brl: 165 }, ALINHA = { txt: 'vertical="center"', centro: 'horizontal="center" vertical="center"', wrap: 'vertical="center" wrapText="1"', int: 'horizontal="center" vertical="center"', hora: 'horizontal="center" vertical="center"', dec: 'horizontal="center" vertical="center"', brl: 'horizontal="right" vertical="center"' };
+  function estilos() {
+    const xf = (num, fonte, fill, borda, alin) => `<xf numFmtId="${num}" fontId="${fonte}" fillId="${fill}" borderId="${borda}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${alin}/></xf>`;
+    const base = [
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+      xf(0, 3, 0, 0, 'vertical="center"'), xf(0, 4, 0, 0, 'vertical="center"'),
+      xf(0, 1, 2, 1, 'horizontal="center" vertical="center" wrapText="1"'), xf(0, 1, 3, 1, 'horizontal="center" vertical="center"'),
+    ];
+    const cfg = [['normal', 5, 0], ['erro', 6, 5], ['total', 2, 4]];
+    for (const [, fonte, fill] of cfg) for (const t of TIPOS) base.push(xf(FMT[t] || 0, fonte, fill, 1, ALINHA[t]));
+    const cor = (c) => `<color rgb="${c}"/>`, lado = (n) => `<${n} style="thin">${cor('FFC9D3E6')}</${n}>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="1"><numFmt numFmtId="164" formatCode="[h]:mm"/></numFmts>
-<fonts count="6">
+<numFmts count="2"><numFmt numFmtId="164" formatCode="[h]:mm"/><numFmt numFmtId="165" formatCode="&quot;R$&quot; #,##0.00"/></numFmts>
+<fonts count="7">
 <font><sz val="11"/><name val="Calibri"/></font>
-<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+<font><b/><sz val="11"/>${cor('FFFFFFFF')}<name val="Calibri"/></font>
 <font><b/><sz val="11"/><name val="Calibri"/></font>
-<font><b/><sz val="16"/><color rgb="FF0E2A5E"/><name val="Calibri"/></font>
-<font><i/><sz val="10"/><color rgb="FF5B6B8C"/><name val="Calibri"/></font>
-<font><sz val="11"/><color rgb="FF1D2C4D"/><name val="Calibri"/></font>
+<font><b/><sz val="16"/>${cor('FF0E2A5E')}<name val="Calibri"/></font>
+<font><i/><sz val="10"/>${cor('FF5B6B8C')}<name val="Calibri"/></font>
+<font><sz val="11"/>${cor('FF1D2C4D')}<name val="Calibri"/></font>
+<font><sz val="11"/>${cor('FF8F1D16')}<name val="Calibri"/></font>
 </fonts>
-<fills count="5">
+<fills count="6">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FF1F55C4"/><bgColor indexed="64"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FF0E2A5E"/><bgColor indexed="64"/></patternFill></fill>
 <fill><patternFill patternType="solid"><fgColor rgb="FFE6EEFE"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFDECEA"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
-<borders count="2">
-<border><left/><right/><top/><bottom/><diagonal/></border>
-<border><left style="thin"><color rgb="FFC9D3E6"/></left><right style="thin"><color rgb="FFC9D3E6"/></right><top style="thin"><color rgb="FFC9D3E6"/></top><bottom style="thin"><color rgb="FFC9D3E6"/></bottom><diagonal/></border>
-</borders>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${lado('left')}${lado('right')}${lado('top')}${lado('bottom')}<diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="15">
-<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center"/></xf>
-<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center"/></xf>
-<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
-<xf numFmtId="1" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="164" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="2" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
-<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
-<xf numFmtId="1" fontId="2" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="164" fontId="2" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="2" fontId="2" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
-</cellXfs>
+<cellXfs count="${base.length}">${base.join('')}</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
+  }
 
-  const col = (i) => String.fromCharCode(65 + i);
+  const col = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
   const cTxt = (c, r, t, s) => `<c r="${col(c)}${r}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(t)}</t></is></c>`;
   const cNum = (c, r, v, s) => `<c r="${col(c)}${r}" s="${s}"><v>${v}</v></c>`;
   const cVaz = (c, r, s) => `<c r="${col(c)}${r}" s="${s}"/>`;
   const linha = (r, celulas, alt) => `<row r="${r}"${alt ? ` ht="${alt}" customHeight="1"` : ''}>${celulas.join('')}</row>`;
-  const hh = (min) => min / 1440;   // minutos -> fração de dia (formato [h]:mm)
+  function celula(c, r, valor, tipo, variante) {
+    const s = estilo(variante, tipo);
+    if (valor == null || valor === '') return cVaz(c, r, s);
+    if (tipo === 'txt' || tipo === 'centro' || tipo === 'wrap') return cTxt(c, r, valor, s);
+    const n = +valor; if (!isFinite(n)) return cVaz(c, r, s);
+    return cNum(c, r, tipo === 'hora' ? n / 1440 : tipo === 'dec' || tipo === 'brl' ? Math.round(n * 100) / 100 : n, s);
+  }
 
-  /* lista: [{ mat, nome, unidade, dDez, dez(min), dJan, jan(min), det: ['22/12 (05:00)', ...] }]; meta: { titulo, subtitulo, grupoA, grupoB } */
-  function compensacao(lista, meta) {
-    const NC = 11, ult = col(NC - 1), cab = 5, ini = cab + 1;
-    const l = [];
-    l.push(linha(1, [cTxt(0, 1, meta.titulo, S.TIT)], 30));
-    l.push(linha(2, [cTxt(0, 2, meta.subtitulo, S.SUB)], 18));
-    l.push(linha(4, [cTxt(0, 4, 'SERVIDOR', S.GRP), cVaz(1, 4, S.GRP), cVaz(2, 4, S.GRP), cTxt(3, 4, meta.grupoA, S.GRP), cVaz(4, 4, S.GRP), cTxt(5, 4, meta.grupoB, S.GRP), cVaz(6, 4, S.GRP), cTxt(7, 4, 'TOTAL', S.GRP), cVaz(8, 4, S.GRP), cVaz(9, 4, S.GRP), cTxt(10, 4, 'DETALHE', S.GRP)], 20));
-    l.push(linha(cab, ['Matrícula', 'Servidor(a)', 'Unidade', 'Dias', 'Horas', 'Dias', 'Horas', 'Dias', 'Horas (hh:mm)', 'Horas (decimal)', 'Dias realizados em compensação (data e horas contadas)'].map((t, i) => cTxt(i, cab, t, S.CAB)), 34));
-    let tD = 0, tM = 0, r = ini;
-    for (const p of lista) {
-      const tot = p.dez + p.jan, dias = p.dDez + p.dJan; tD += dias; tM += tot;
-      const alt = Math.max(20, 15 * Math.ceil(p.det.length / 3) + 5);   // cabe ~3 datas por linha na coluna de detalhe
-      l.push(linha(r, [cTxt(0, r, p.mat, S.TXT), cTxt(1, r, p.nome, S.TXT), cTxt(2, r, p.unidade, S.TXT), cNum(3, r, p.dDez, S.NUM), cNum(4, r, hh(p.dez), S.HORA), cNum(5, r, p.dJan, S.NUM), cNum(6, r, hh(p.jan), S.HORA),
-        cNum(7, r, dias, S.NUM), cNum(8, r, hh(tot), S.HORA), cNum(9, r, Math.round(tot / 60 * 100) / 100, S.DEC), cTxt(10, r, p.det.join('   |   '), S.DET)], alt)); r++;
+  function planilhaXml(a) {
+    const NC = a.colunas.length, ult = col(NC - 1), cab = a.grupos && a.grupos.length ? 5 : 4, ini = cab + 1, l = [];
+    l.push(linha(1, [cTxt(0, 1, a.titulo || '', 1)], 30));
+    l.push(linha(2, [cTxt(0, 2, a.subtitulo || '', 2)], 18));
+    const merges = [`A1:${ult}1`, `A2:${ult}2`];
+    if (a.grupos && a.grupos.length) {
+      const cels = a.colunas.map((_, i) => cVaz(i, 4, 4));
+      for (const [rot, c0, c1] of a.grupos) { cels[c0] = cTxt(c0, 4, rot, 4); if (c1 > c0) merges.push(`${col(c0)}4:${col(c1)}4`); }
+      l.push(linha(4, cels, 20));
+    }
+    l.push(linha(cab, a.colunas.map((c, i) => cTxt(i, cab, c.rot, 3)), 34));
+    let r = ini;
+    for (const x of a.linhas) {
+      let alt = 20;
+      a.colunas.forEach((c, i) => { if (c.tipo === 'wrap' && x.v[i]) { const n = String(x.v[i]).split('\n').reduce((s, t) => s + Math.max(1, Math.ceil(t.length / (c.larg * 1.05))), 0); alt = Math.max(alt, 15 * n + 5); } });
+      l.push(linha(r, a.colunas.map((c, i) => celula(i, r, x.v[i], c.tipo, x.erro ? 'erro' : 'normal')), alt)); r++;
     }
     const fim = r - 1;
-    const tDez = lista.reduce((a, p) => a + p.dez, 0), tJan = lista.reduce((a, p) => a + p.jan, 0), dDez = lista.reduce((a, p) => a + p.dDez, 0), dJan = lista.reduce((a, p) => a + p.dJan, 0);
-    l.push(linha(r, [cTxt(0, r, 'TOTAL', S.TTXT), cTxt(1, r, `${lista.length} servidor(es)`, S.TTXT), cVaz(2, r, S.TTXT), cNum(3, r, dDez, S.TNUM), cNum(4, r, hh(tDez), S.THORA), cNum(5, r, dJan, S.TNUM), cNum(6, r, hh(tJan), S.THORA),
-      cNum(7, r, tD, S.TNUM), cNum(8, r, hh(tM), S.THORA), cNum(9, r, Math.round(tM / 60 * 100) / 100, S.TDEC), cVaz(10, r, S.TTXT)], 22));
-    const larg = [14, 40, 16, 8, 10, 8, 10, 8, 14, 14, 58];
-    const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${ult}${r}"/>
+    if (a.total) { l.push(linha(r, a.colunas.map((c, i) => celula(i, r, a.total[i], c.tipo, 'total')), 22)); r++; }
+    const dados = a.linhas.length > 0;
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${ult}${Math.max(r - 1, cab)}"/>
 <sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="${cab}" topLeftCell="A${ini}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${ini}" sqref="A${ini}"/></sheetView></sheetViews>
-<sheetFormatPr defaultRowHeight="15"/><cols>${larg.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
-<sheetData>${l.join('')}</sheetData>${lista.length ? `<autoFilter ref="A${cab}:${ult}${fim}"/>` : ''}
-<mergeCells count="6"><mergeCell ref="A1:${ult}1"/><mergeCell ref="A2:${ult}2"/><mergeCell ref="A4:C4"/><mergeCell ref="D4:E4"/><mergeCell ref="F4:G4"/><mergeCell ref="H4:J4"/></mergeCells>
+<sheetFormatPr defaultRowHeight="15"/><cols>${a.colunas.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.larg}" customWidth="1"/>`).join('')}</cols>
+<sheetData>${l.join('')}</sheetData>${dados ? `<autoFilter ref="A${cab}:${ult}${fim}"/>` : ''}
+<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>
 <pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
-    const nomeAba = 'Compensação';
+    return { xml, cab, fim, ult, dados };
+  }
+
+  function livro(abas) {
+    const nomes = abas.map((a) => String(a.nome).replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31));
+    const pl = abas.map(planilhaXml);
+    const nomesDef = pl.map((p, i) => (p.dados ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${nomes[i]}'!$A$${p.cab}:$${p.ult}$${p.fim}</definedName>` : '') + `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${nomes[i]}'!$${p.cab}:$${p.cab}</definedName>`).join('');
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
     return zip([
-      { nome: '[Content_Types].xml', texto: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
-      { nome: '_rels/.rels', texto: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
-      { nome: 'xl/workbook.xml', texto: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${nomeAba}" sheetId="1" r:id="rId1"/></sheets>${lista.length ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${nomeAba}'!$A$${cab}:$${ult}$${fim}</definedName><definedName name="_xlnm.Print_Titles" localSheetId="0">'${nomeAba}'!$${cab}:$${cab}</definedName></definedNames>` : ''}</workbook>` },
-      { nome: 'xl/_rels/workbook.xml.rels', texto: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
-      { nome: 'xl/styles.xml', texto: ESTILOS },
-      { nome: 'xl/worksheets/sheet1.xml', texto: sheet },
+      { nome: '[Content_Types].xml', texto: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${pl.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>` },
+      { nome: '_rels/.rels', texto: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { nome: 'xl/workbook.xml', texto: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${nomes.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${nomesDef}</definedNames></workbook>` },
+      { nome: 'xl/_rels/workbook.xml.rels', texto: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${pl.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${pl.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>` },
+      { nome: 'xl/styles.xml', texto: estilos() },
+      ...pl.map((p, i) => ({ nome: `xl/worksheets/sheet${i + 1}.xml`, texto: p.xml })),
     ]);
+  }
+
+  /* Relatório de compensação: lista = [{ mat, nome, unidade, dDez, dez(min), dJan, jan(min), det: [...] }]; meta = { titulo, subtitulo, grupoA, grupoB } */
+  function compensacao(lista, meta) {
+    const som = (k) => lista.reduce((a, p) => a + p[k], 0), dias = som('dDez') + som('dJan'), min = som('dez') + som('jan');
+    return livro([{
+      nome: 'Compensação', titulo: meta.titulo, subtitulo: meta.subtitulo,
+      grupos: [['SERVIDOR', 0, 2], [meta.grupoA, 3, 4], [meta.grupoB, 5, 6], ['TOTAL', 7, 9], ['DETALHE', 10, 10]],
+      colunas: [{ rot: 'Matrícula', larg: 14, tipo: 'txt' }, { rot: 'Servidor(a)', larg: 40, tipo: 'txt' }, { rot: 'Unidade', larg: 16, tipo: 'txt' },
+        { rot: 'Dias', larg: 8, tipo: 'int' }, { rot: 'Horas', larg: 10, tipo: 'hora' }, { rot: 'Dias', larg: 8, tipo: 'int' }, { rot: 'Horas', larg: 10, tipo: 'hora' },
+        { rot: 'Dias', larg: 8, tipo: 'int' }, { rot: 'Horas (hh:mm)', larg: 14, tipo: 'hora' }, { rot: 'Horas (decimal)', larg: 14, tipo: 'dec' },
+        { rot: 'Dias realizados em compensação (data e horas contadas)', larg: 58, tipo: 'wrap' }],
+      linhas: lista.map((p) => ({ v: [p.mat, p.nome, p.unidade, p.dDez, p.dez, p.dJan, p.jan, p.dDez + p.dJan, p.dez + p.jan, (p.dez + p.jan) / 60, p.det.join('   |   ')] })),
+      total: ['TOTAL', `${lista.length} servidor(es)`, '', som('dDez'), som('dez'), som('dJan'), som('jan'), dias, min, min / 60, ''],
+    }]);
   }
 
   function baixar(nome, blob) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
-  root.Planilha = { compensacao, baixar };
+  root.Planilha = { livro, compensacao, baixar };
 })(window);
