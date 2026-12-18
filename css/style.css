@@ -637,3 +637,23 @@ p.erro:not(:empty){background:#fef3f2;border:1px solid #f6cbc7;border-radius:10p
 /* horas em pecúnia acima do teto mensal */
 td.acima{color:#b42318;font-weight:700;background:#fff3f1}
 .acima-txt{color:#b42318}
+
+/* escala: aviso de base ao digitar a matrícula */
+.esc-base{margin:0;padding:0;font-size:12.5px;line-height:1.45;border-radius:9px;align-self:center}
+.esc-base:not(:empty){padding:8px 11px;border:1px solid}
+.esc-base.ok{background:#f0fbf4;border-color:#bfe8cc;color:#14532d}
+.esc-base.sem{background:#fff6e5;border-color:#f3d79b;color:#7a4a00}
+
+/* escala: ajuda de preenchimento do formulário */
+.rz-ajuda{margin:14px 0 4px;padding:12px 16px;border:1px solid #d5def0;border-radius:12px;background:#fff;font-size:12.5px;line-height:1.5;color:#33425f}
+.rz-ajuda>b{display:block;margin-bottom:6px;color:#1d2c4d;font-size:13px}
+.rz-ajuda dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
+.rz-ajuda dt{font-weight:700;color:#1d2c4d}.rz-ajuda dd{margin:0}
+.rz-ajuda ul{margin:4px 0 0;padding-left:18px}.rz-ajuda li.no{color:#8f1d16}
+.rz-ajuda code{background:#eef3fd;border-radius:5px;padding:1px 6px;font-size:12px;color:#14336e;white-space:nowrap}
+.rz-ajuda li.no code{background:#fdecea;color:#8f1d16}
+.rz-ajuda p{margin:8px 0 0;color:#5b6b8c}
+@media(max-width:700px){.rz-ajuda dl{grid-template-columns:1fr;gap:2px}.rz-ajuda dd{margin-bottom:8px}}
+
+/* valor da hora trazido da base: aparece preenchido (verde), diferente do digitado à mão */
+.rz-f input.auto{background:#f0fbf4;border-color:#8fd0a8;color:#14532d;font-weight:600}

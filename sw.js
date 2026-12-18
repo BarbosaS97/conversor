@@ -2,10 +2,10 @@
 // - Arquivos do próprio app: rede primeiro (sempre pega a versão nova), cache se estiver sem internet.
 // - Bibliotecas de CDN (supabase-js, pdf.js, fontes): cache primeiro.
 // - Banco (Supabase) e qualquer outra coisa: nunca passa pelo cache.
-const VERSAO = 'v21';
+const VERSAO = 'v26';
 const CACHE = 'folhas-' + VERSAO;
 const CDNS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
-const BASICO = ['./', 'index.html', 'css/style.css?v=21', 'js/config.js?v=21', 'js/parser.js?v=21', 'js/txt.js?v=21', 'js/folha.js?v=21', 'js/planilha.js?v=21', 'js/recesso.js?v=21', 'js/app.js?v=21',
+const BASICO = ['./', 'index.html', 'css/style.css?v=26', 'js/config.js?v=26', 'js/parser.js?v=26', 'js/txt.js?v=26', 'js/folha.js?v=26', 'js/planilha.js?v=26', 'js/recesso.js?v=26', 'js/app.js?v=26',
   'manifest.webmanifest', 'img/sede-1.jpg', 'img/sede-2.jpg', 'img/sede-3.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.ico'];
 
 self.addEventListener('install', (e) => {

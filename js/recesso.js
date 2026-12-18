@@ -346,6 +346,41 @@
           <td class="es-acoes act"><button class="btn sm" data-esedit="${X.esc(r.matricula)}">Editar</button> <button class="btn sm danger" data-esdel="${X.esc(r.matricula)}" title="Excluir"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>`).join('') || '<tr><td colspan="11" class="vazio">Nenhum servidor na escala. Importe a aba 1 da planilha ou adicione manualmente.</td></tr>'}</tbody>
       </table></div>
       ${vis.length > lista.length ? `<div class="es-mais"><button class="btn" data-act="esMais">Mostrar mais (${vis.length - lista.length} restantes)</button></div>` : '<div class="es-fim"></div>'}`;
+    if (esc_.edit) dicaBase();
+  }
+  // Enquanto a matrícula é digitada (ou o adicional muda): mostra se a pessoa está na base, preenche o que já se sabe dela
+  // (nome da base; unidade das fichas enviadas) e calcula o valor da hora. O que a pessoa digitar à mão nunca é sobrescrito.
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  function auto(el, valor) {   // preenche só se vazio ou se o valor atual foi posto por esta função; sem valor, limpa o que ela mesma pôs
+    if (!el) return;
+    const atual = el.value.trim(), foiAuto = el.dataset.auto != null && atual === el.dataset.auto;
+    if (valor) { if (!atual || foiAuto) { el.value = valor; el.dataset.auto = valor; } }
+    else if (foiAuto) { el.value = ''; delete el.dataset.auto; }
+  }
+  function dicaBase() {
+    const w = X.$('#esBase'), form = X.$('#vEscala'); if (!w || !form) return;
+    const campo = (k) => form.querySelector(`[data-es="${k}"]`);
+    const mat = Folha.normMat(campo('matricula')?.value || ''), adic = campo('adicional')?.value;
+    const vh = campo('valor_hora'), nomeEl = campo('nome'), uniEl = campo('unidade');
+    const dicaVh = X.$('#esVhDica');
+    const marcaVh = () => {   // valor da hora: verde = calculado pela base; sem destaque = digitado à mão
+      if (!vh) return; const auto_ = vh.dataset.auto != null && vh.value.trim() === vh.dataset.auto; vh.classList.toggle('auto', auto_);
+      if (dicaVh) dicaVh.textContent = auto_ ? 'Calculado pela base (já com o adicional). Digite outro valor só se quiser fixar à mão.' : vh.value.trim() ? 'Valor fixado à mão: a base não será usada. Apague para voltar ao cálculo pela base.' : 'Deixe vazio para calcular pela base salarial.';
+    };
+    if (!mat) { w.className = 'esc-base rz-w2'; w.textContent = ''; auto(vh, ''); auto(nomeEl, ''); auto(uniEl, ''); marcaVh(); return; }
+    const t = (D.totais || []).find((x) => Folha.normMat(x.matricula) === mat);
+    const ficha = X.getHist().find((f) => Folha.normMat(f.rf_servidores.matricula) === mat);
+    auto(nomeEl, t && t.nome ? t.nome : ''); auto(uniEl, ficha && ficha.rf_servidores.unidade ? ficha.rf_servidores.unidade : '');
+    const h = horaCalculada({ matricula: mat, adicional: adic });
+    const difNome = t && t.nome && nomeEl && nomeEl.value.trim() && semAcento(nomeEl.value) !== semAcento(t.nome)
+      ? ` Atenção: o nome digitado (${nomeEl.value.trim()}) é diferente do nome da base. Confira se a matrícula está certa.` : '';
+    if (!t || !h) {
+      w.className = 'esc-base rz-w2 sem'; w.textContent = (t ? 'Esta matrícula está na base, mas com valor zerado. Confira a base ou informe o valor da hora abaixo.' : 'Matrícula não encontrada na base salarial. Cadastre a pessoa em Base salarial ou informe o valor da hora abaixo.') + difNome;
+      if (vh) vh.placeholder = 'sem base: informe'; auto(vh, ''); marcaVh(); return;
+    }
+    w.className = 'esc-base rz-w2 ' + (difNome ? 'sem' : 'ok');
+    w.textContent = `✓ Na base: ${t.nome || mat}. Valor da hora ${Folha.brl(h.vh)} (${h.tip.replace(/ = .*/, '')}). Pode deixar o campo "Valor da hora" vazio.${difNome}`;
+    if (vh) { auto(vh, pnum(h.vh.toFixed(2))); vh.title = h.tip; marcaVh(); }
   }
   function formEsc(e) {
     const hc = horaCalculada(e);
@@ -354,13 +389,31 @@
       <div class="rz-grid">
         <label class="rz-f">Matrícula<input type="text" data-es="matricula" value="${X.esc(e.matricula)}" ${e._novo ? '' : 'readonly'}></label>
         ${inp('nome', 'Nome')}${inp('area', 'Área')}${inp('unidade', 'Unidade')}${inp('secao', 'Seção')}
+        <p class="esc-base rz-w2" id="esBase" aria-live="polite"></p>
         <label class="rz-f rz-w2">Datas da escala<input type="text" data-es="escala_texto" value="${X.esc(e.escala_texto || '')}" placeholder="21, 22 e 23/12/2026 e 04, 05 e 06/01/2027"></label>
         ${inp('comp_dez', 'Dias de compensação em dezembro')}${inp('pec_dez', 'Dias de pecúnia em dezembro')}
         ${inp('comp_jan', 'Dias de compensação em janeiro')}${inp('pec_jan', 'Dias de pecúnia em janeiro')}
         ${inp('he_previas', 'Horas extras prévias (desconta do teto de dez)')}
-        <label class="rz-f">Valor da hora (R$)<input type="text" inputmode="decimal" data-es="valor_hora" value="${X.esc(e.valor_hora ? pnum(e.valor_hora) : '')}" placeholder="${X.esc(hc ? pnum(hc.vh.toFixed(2)) + ' (calculado)' : 'sem base: informe')}" title="${X.esc(hc ? hc.tip : 'Sem base salarial cadastrada')}"><small class="muted">Deixe vazio para calcular pela base salarial.</small></label>
+        <label class="rz-f">Valor da hora (R$)<input type="text" inputmode="decimal" data-es="valor_hora" value="${X.esc(e.valor_hora ? pnum(e.valor_hora) : '')}" placeholder="${X.esc(hc ? pnum(hc.vh.toFixed(2)) + ' (calculado)' : 'sem base: informe')}" title="${X.esc(hc ? hc.tip : 'Sem base salarial cadastrada')}"><small class="muted" id="esVhDica">Deixe vazio para calcular pela base salarial.</small></label>
         <label class="rz-f">Adicional<select data-es="adicional"><option value="2x" ${e.adicional !== '1.5x' ? 'selected' : ''}>2x (100%)</option><option value="1.5x" ${e.adicional === '1.5x' ? 'selected' : ''}>1,5x (50%)</option></select></label>
       </div>
+      <div class="rz-ajuda"><b>Como preencher</b>
+        <dl>
+          <dt>Matrícula</dt><dd>com as letras, como <code>DF1234567</code> (maiúscula ou minúscula, tanto faz).</dd>
+          <dt>Datas da escala</dt><dd>sempre com dia, mês <u>e ano</u>:
+            <ul>
+              <li>dias seguidos no mesmo mês: <code>21, 22 e 23/12/2026</code></li>
+              <li>dezembro e janeiro: <code>21, 22 e 23/12/2026 e 04, 05 e 06/01/2027</code></li>
+              <li>intervalo: <code>20 a 25/12/2026</code></li>
+              <li>um dia só: <code>21/12/2026</code></li>
+              <li class="no">sem o ano não funciona: <code>21, 22 e 23/12</code> (o sistema não lê nenhuma data)</li>
+            </ul></dd>
+          <dt>Dias de compensação e de pecúnia</dt><dd>número inteiro por mês: <code>0</code>, <code>1</code>, <code>2</code>… A soma dos dois é o total de dias daquele mês.</dd>
+          <dt>Horas extras prévias</dt><dd>em horas, com vírgula se precisar: <code>6</code> ou <code>6,5</code> (6h30). Só desconta do teto de dezembro.</dd>
+          <dt>Valor da hora</dt><dd>com vírgula nos centavos, como <code>212,49</code>. É o valor final da hora extra, <u>já com o adicional</u>. Deixe vazio para o sistema calcular pela base salarial.</dd>
+          <dt>Nome, área, unidade e seção</dt><dd>texto livre. O nome pode ficar vazio se a pessoa já estiver na base.</dd>
+        </dl>
+        <p>Se a portaria for importada depois, as datas e a compensação dela passam a valer no lugar das digitadas aqui.</p></div>
       <div class="rz-bt"><button class="btn primary" data-act="esSalvar">Salvar</button><button class="btn" data-act="esCancelar">Cancelar</button></div></div>`;
   }
   function lerFormEsc() {
@@ -368,6 +421,7 @@
     X.$('#vEscala').querySelectorAll('[data-es]').forEach((i) => { o[i.dataset.es] = i.value.trim(); });
     for (const k of ['comp_dez', 'pec_dez', 'comp_jan', 'pec_jan']) { const n = pn(o[k] || '0'); o[k] = isNaN(n) ? 0 : Math.max(0, Math.round(n)); }
     const h = pn(o.he_previas || '0'); o.he_previas = isNaN(h) ? 0 : Math.max(0, h);
+    const vhEl = X.$('#vEscala [data-es=valor_hora]'); if (vhEl && vhEl.dataset.auto != null && vhEl.value.trim() === vhEl.dataset.auto) o.valor_hora = '';   // só calculado: continua vindo da base
     const vh = pn(o.valor_hora || ''); o.valor_hora = isNaN(vh) || vh <= 0 ? null : Math.round(vh * 10000) / 10000;
     o.matricula = Folha.normMat(o.matricula);
     const ed = esc_.edit || {};
@@ -630,6 +684,7 @@
       el.addEventListener('input', (e) => {
         const t = e.target;
         if (t.id === 'bsQ') { bs.q = t.value; X.$('#bsRes').innerHTML = resultadosBase(); return; }
+        if (t.dataset && (t.dataset.es === 'matricula' || t.dataset.es === 'adicional' || t.dataset.es === 'nome' || t.dataset.es === 'valor_hora')) { dicaBase(); return; }
         if (!bs.edit) return;
         if (t.dataset.bs) bs.edit[t.dataset.bs] = t.value;
         if (t.dataset.bsr != null) {
