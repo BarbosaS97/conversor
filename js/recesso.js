@@ -69,7 +69,10 @@
   // ---------------- fichas / dias ----------------
   function fichasMap() {
     const m = new Map();
-    for (const f of X.getHist()) {
+    // Se o mesmo dia estiver em mais de uma ficha (enviadas antes da regra de não repetir), vale a ficha enviada primeiro:
+    // o cálculo fica com a última ocorrência de cada dia, então as fichas vão da mais nova para a mais antiga.
+    const ordem = [...X.getHist()].sort((a, b) => String(b.criado_em || '').localeCompare(String(a.criado_em || '')));
+    for (const f of ordem) {
       const d = X.diasCache.get(f.id); if (!d) continue;
       const mat = Folha.normMat(f.rf_servidores.matricula);
       let e = m.get(mat); if (!e) { e = { nome: f.rf_servidores.nome, unidade: f.rf_servidores.unidade, dias: [] }; m.set(mat, e); }
@@ -779,5 +782,12 @@
     return out;
   }
 
-  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar, exportarPagamento, textoFora };
+  // Para o lançamento manual de ponto (aba Importar): servidores já conhecidos na escala e na base. Só leitura.
+  const carregarDados = () => carregar(false);
+  const conhecidos = () => [
+    ...(D.escala || []).map((r) => ({ matricula: r.matricula, nome: r.nome || '', unidade: r.unidade || '' })),
+    ...(D.totais || []).map((t) => ({ matricula: t.matricula, nome: t.nome || '', unidade: '' })),
+  ];
+
+  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar, exportarPagamento, textoFora, carregarDados, conhecidos };
 })(window);

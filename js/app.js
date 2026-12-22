@@ -138,15 +138,23 @@
   }
 
   function situacao(i) {
-    if (i.status === 'salvo') return '<span class="badge b-ok">Salvo</span>';
-    if (i.status === 'duplicado') return '<span class="badge b-info">Já existe no banco</span>';
-    if (i.status === 'erro') return `<span class="badge b-err">Erro</span><br><span class="small">${esc(i.msg)}</span>`;
+    const s = situacaoBase(i);
+    return i.manual ? `<span class="badge b-new" title="Lançado à mão, sem ficha em PDF">Manual</span> ${s}` : s;
+  }
+  function situacaoBase(i) {
+    const div = i.diverg && i.diverg.length ? ` <span class="badge b-warn" title="Clique no nome para ver os dias">${i.diverg.length} dia(s) com horas diferentes do salvo</span>` : '';
+    const msg = i.msg ? `<br><span class="small">${esc(i.msg)}</span>` : '';
+    if (i.status === 'salvo') return `<span class="badge b-ok">Salvo</span>${div}${msg}`;
+    if (i.status === 'nada') return `<span class="badge b-info">Nada novo</span>${div}${msg}`;
+    if (i.status === 'duplicado') return `<span class="badge b-info" title="Ao salvar, só os dias que ainda não estão no banco são acrescentados à ficha já salva">Já existe: só dias novos serão gravados</span>${msg}`;
+    if (i.status === 'erro') return `<span class="badge b-err">Erro</span>${msg}`;
     const n = i.d.avisos.length + i.d.dias.reduce((a, x) => a + x.avisos.length, 0);
     return n ? `<span class="badge b-warn">${n} aviso(s)</span>` : '<span class="badge b-ok">OK</span>';
   }
 
   function detalhe(i) {
-    const av = [...i.d.avisos, ...i.d.dias.flatMap((x) => x.avisos.map((a) => `Dia ${x.dia}: ${a}`))];
+    const av = [...(i.diverg || []).map((x) => `${br(x.dia)}: já estava salvo com ${hm(x.salvo)}; esta ficha diz ${hm(x.novo)}. Foi mantido o que já estava salvo.`),
+      ...i.d.avisos, ...i.d.dias.flatMap((x) => x.avisos.map((a) => `Dia ${x.dia}: ${a}`))];
     return `<tr class="det"><td colspan="9">
       ${av.length ? `<ul class="av">${av.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
       <table><thead><tr><th>Data</th><th>Dia</th><th>Batidas</th><th class="num">Total</th></tr></thead><tbody>
@@ -173,7 +181,7 @@
     $('#resumo').textContent = `${items.length} arquivo(s) · ${hm(tot)} no total · ${n} selecionado(s)`;
     $('#selTodos').checked = items.length > 0 && items.every((i) => i.sel);
     $('#btnTxt span').textContent = n ? `Exportar batidas (${n})` : 'Exportar batidas';
-    const nSalvar = items.filter((i) => i.sel && validas(i) && i.status !== 'salvo' && i.status !== 'duplicado').length;
+    const nSalvar = items.filter((i) => i.sel && validas(i) && i.status !== 'salvo' && i.status !== 'nada').length;
     if (!$('#btnSalvar').classList.contains('loading')) $('#btnSalvar span').textContent = nSalvar ? `Salvar no banco (${nSalvar})` : 'Salvar no banco';
   }
   $('#lista').addEventListener('click', (e) => {
@@ -198,28 +206,328 @@
   $('#btnSalvar').addEventListener('click', async () => {
     const substituir = $('#substituir').checked;
     const btn = $('#btnSalvar'), rot = $('#btnSalvar span');
-    const fila = items.filter((x) => x.sel && validas(x) && x.status !== 'salvo');
+    const fila = items.filter((x) => x.sel && validas(x) && x.status !== 'salvo' && x.status !== 'nada');
     if (!fila.length) return toast('Marque ao menos um servidor com folha válida.');
     btn.classList.add('loading'); btn.disabled = true;
     document.querySelectorAll('#resultado .btn:not(#btnSalvar)').forEach((b) => (b.disabled = true));
-    let salvos = 0, pulados = 0, falhas = 0, feitos = 0;
+    let salvos = 0, nada = 0, pulados = 0, falhas = 0, feitos = 0, diasNovos = 0, nDiv = 0;
     for (const i of fila) {
       rot.textContent = `Salvando ${++feitos} de ${fila.length}...`;
-      if (i.status === 'duplicado' && !substituir) { pulados++; continue; }
-      try { await salvarFolha(i.d, substituir); i.status = 'salvo'; salvos++; }
-      catch (err) { i.status = 'erro'; i.msg = err.message; falhas++; }
+      try {
+        const r = await salvarFolha(i.d, substituir) || {};
+        i.diverg = (r.repetidos || []).filter((x) => x.salvo !== x.novo); nDiv += i.diverg.length;
+        const rep = (r.repetidos || []).length;
+        if (r.nada_novo) { i.status = 'nada'; i.msg = `Todos os ${rep} dia(s) já estavam salvos. Nada foi alterado.`; nada++; }
+        else {
+          i.status = 'salvo'; salvos++;
+          if (r.gravados != null) {
+            diasNovos += r.gravados;
+            i.msg = `${r.gravados} dia(s) novo(s)${r.acrescentou ? ' acrescentado(s) à ficha já salva' : ''}${rep ? ` · ${rep} já estava(m) salvo(s) e foi(ram) mantido(s)` : ''}`;
+          }
+        }
+      } catch (err) {
+        // banco ainda na versão antiga: ficha com o mesmo período é recusada (como antes)
+        if (/periodo_inicio_periodo_fim_key|duplicate key/i.test(err.message)) { i.status = 'duplicado'; i.msg = 'Não gravada: o banco ainda está na versão antiga (rode sql/rf_importar_v2.sql no Supabase).'; pulados++; }
+        else { i.status = 'erro'; i.msg = err.message; falhas++; }
+      }
     }
     btn.classList.remove('loading'); btn.disabled = false;
     document.querySelectorAll('#resultado .btn').forEach((b) => (b.disabled = false));
     renderImport();
-    if (salvos) setTimeout(() => { items = items.filter((i) => i.status !== 'salvo'); renderImport(); }, 1200);   // mostra "Salvo" por instantes e tira da lista
-    const partes =[`${salvos} ficha(s) salva(s)`]; if (pulados) partes.push(`${pulados} já existente(s) ignorada(s)`); if (falhas) partes.push(`${falhas} com erro`);
-    toast(partes.join(' · '), falhas ? 'err' : salvos ? 'ok' : undefined);
+    // mostra "Salvo" por instantes e tira da lista; quem tem aviso (horas diferentes, nada novo) fica para conferir
+    if (salvos) setTimeout(() => { items = items.filter((i) => !(i.status === 'salvo' && !(i.diverg && i.diverg.length))); renderImport(); }, 1200);
+    const partes = [`${salvos} ficha(s) salva(s)`];
+    if (diasNovos) partes.push(`${diasNovos} dia(s) novo(s)`); if (nada) partes.push(`${nada} sem nada novo`);
+    if (nDiv) partes.push(`${nDiv} dia(s) com horas diferentes do salvo (mantido o salvo)`);
+    if (pulados) partes.push(`${pulados} já existente(s) ignorada(s)`); if (falhas) partes.push(`${falhas} com erro`);
+    toast(partes.join(' · '), falhas ? 'err' : nDiv ? undefined : salvos || nada ? 'ok' : undefined);
   });
 
   async function salvarFolha(d, substituir) {
-    await rpc('rf_importar', { p_token: token, p_dados: { ...d, dias: d.dias.filter((x) => x.data) }, p_substituir: substituir });
+    return rpc('rf_importar', { p_token: token, p_dados: { ...d, dias: d.dias.filter((x) => x.data) }, p_substituir: substituir });
   }
+
+  // ---------- lançamento manual de ponto ----------
+  // Monta uma "ficha" com os dias digitados, no mesmo formato que o leitor de PDF produz, e a coloca na lista acima.
+  // Ela é gravada pelo mesmo botão "Salvar no banco" (mesma função do banco, mesma checagem de ficha repetida).
+  const man = { aberto: false, sel: null, pronto: false, carregando: false, seqCheca: 0, linhas: [], verErros: false };
+  const DIAS_SEM = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const semAc = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+
+  // Servidores conhecidos: fichas já salvas (matrícula escrita como no banco), fichas da lista, escala e base salarial.
+  function diretorio() {
+    const m = new Map();
+    const put = (mat, nome, unidade, fonte) => {
+      const k = Folha.normMat(mat); if (!k) return;
+      const e = m.get(k) || { k, mat: String(mat).trim(), nome: '', unidade: '', fontes: [] };
+      if (!e.nome && nome) e.nome = String(nome).trim();
+      if (!e.unidade && unidade) e.unidade = String(unidade).trim();
+      if (!e.fontes.includes(fonte)) e.fontes.push(fonte);
+      m.set(k, e);
+    };
+    for (const f of hist) put(f.rf_servidores.matricula, f.rf_servidores.nome, f.rf_servidores.unidade, 'fichas');
+    for (const i of items) if (!i.manual && i.d.matricula) put(i.d.matricula, i.d.nome, i.d.unidade, 'fichas');
+    for (const s of Recesso.conhecidos()) put(s.matricula, s.nome, s.unidade, 'escala/base');
+    return m;
+  }
+  function buscarServidor(q) {
+    const t = q.trim(); if (t.length < 2) return [];
+    const k = Folha.normMat(t), n = semAc(t);
+    return [...diretorio().values()].filter((s) => s.k.includes(k) || semAc(s.nome).includes(n))
+      .sort((a, b) => (b.k === k) - (a.k === k) || (b.k.startsWith(k)) - (a.k.startsWith(k)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+
+  // ----- formulário: um servidor, vários dias -----
+  let mnSeq = 0;
+  const diaSem = (iso) => DIAS_SEM[new Date(iso + 'T12:00:00').getDay()];
+  // Recesso: dia útil é feriado forense; sábado e domingo ficam como tal (igual à ficha em PDF). Não entra no cálculo.
+  const tipoDoDia = (iso) => { const w = new Date(iso + 'T12:00:00').getDay(); return w === 6 ? ['SABADO', 'Sábado'] : w === 0 ? ['DOMINGO', 'Domingo'] : ['FERIADO', DIAS_SEM[w] + ' (FERIADO)']; };
+  const proxDia = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return d.toLocaleDateString('sv-SE'); };
+  const novaLinha = (base = {}) => ({ id: ++mnSeq, data: '', e1: '', s1: '', e2: '', s2: '', conflito: '', ...base });
+  const HORAS = [['e1', '1ª entrada'], ['s1', '1ª saída'], ['e2', '2ª entrada'], ['s2', '2ª saída']];
+
+  function abrirManual() {
+    man.aberto = true; man.sel = null; man.linhas = [novaLinha()]; man.verErros = false;
+    const el = $('#manual');
+    el.innerHTML = `<div class="manual-cab"><div><h2><svg class="ico"><use href="#i-clock"/></svg>Lançar ponto manualmente</h2>
+        <p class="muted small">Os dias entram na lista abaixo e só vão para o banco quando você clicar em <b>Salvar no banco</b>.</p></div>
+        <button type="button" class="btn sm icon-only" data-mn="fechar" title="Fechar" aria-label="Fechar"><svg class="ico"><use href="#i-x"/></svg></button></div>
+
+      <section class="mn-passo"><h3><i>1</i>Servidor</h3>
+        <div class="rz-grid">
+          <label class="rz-f rz-w2">Matrícula ou nome<input type="search" id="mnBusca" placeholder="DF1234567 ou parte do nome" autocomplete="off" spellcheck="false"></label>
+          <p class="esc-base rz-w2" id="mnInfo"></p>
+          <div class="rz-w4" id="mnRes"></div>
+          <label class="rz-f rz-w2">Nome<input type="text" id="mnNome" autocomplete="off"></label>
+          <label class="rz-f rz-w2">Unidade<input type="text" id="mnUni" autocomplete="off"></label>
+        </div></section>
+
+      <section class="mn-passo"><h3><i>2</i>Dias trabalhados</h3>
+        <div class="mn-dias">
+          <div class="mn-cab" aria-hidden="true"><span>Data</span>${HORAS.map(([, r]) => `<span>${r}</span>`).join('')}<span class="num">Total</span><span></span></div>
+          <div id="mnLinhas"></div>
+        </div>
+        <div class="mn-acoes">
+          <button type="button" class="btn sm" data-mn="addDia" title="Novo dia com os mesmos horários do último, no dia seguinte">+ Adicionar dia</button>
+          <button type="button" class="btn sm" data-mn="periodo" aria-expanded="false">Mesmo horário em vários dias</button>
+          <span class="muted small">2ª entrada e 2ª saída só se houve intervalo.</span>
+        </div>
+        <div class="mn-per hidden" id="mnPer">
+          <label class="rz-f">De<input type="date" id="mnDe"></label>
+          <label class="rz-f">Até<input type="date" id="mnAte"></label>
+          ${HORAS.map(([k, r]) => `<label class="rz-f">${r}<input type="time" id="mnP${k}"></label>`).join('')}
+          <label class="check"><input type="checkbox" id="mnPulaFds"> Pular sábados e domingos</label>
+          <button type="button" class="btn sm primary" data-mn="gerar">Preencher os dias</button>
+        </div></section>
+
+      <section class="mn-passo"><h3><i>3</i>Motivo <small class="muted">(opcional)</small></h3>
+        <input type="text" class="mn-motivo" id="mnMotivo" maxlength="80" placeholder="ex.: relógio de ponto com defeito" aria-label="Motivo"></section>
+
+      <div class="mn-rodape"><p id="mnResumo"></p>
+        <div class="rz-bt"><button type="button" class="btn" data-mn="fechar">Cancelar</button><button type="button" class="btn primary" data-mn="add" id="mnAdd"><svg class="ico"><use href="#i-save"/></svg><span>Adicionar à lista</span></button></div></div>`;
+    el.classList.remove('hidden'); $('#manualAbrir').classList.add('hidden');
+    renderLinhas(); $('#mnBusca').focus(); atualizarBusca();
+    // Quem tem a aba Servidores: carrega fichas, escala e base para achar o servidor pela matrícula (só leitura).
+    if (temServidores() && !man.pronto && !man.carregando) {
+      man.carregando = true; atualizarBusca();
+      Promise.all([hist.length ? null : carregarHistorico(), Recesso.carregarDados()]).catch(() => {})
+        .finally(() => { man.carregando = false; man.pronto = true; if (man.aberto) atualizarBusca(); });
+    }
+  }
+  function fecharManual() {
+    man.aberto = false; man.sel = null; man.linhas = [];
+    const el = $('#manual'); el.classList.add('hidden'); el.innerHTML = ''; $('#manualAbrir').classList.remove('hidden');
+  }
+
+  // nome e unidade: preenche só se vazio ou se o valor foi posto aqui; nunca apaga o que a pessoa digitou
+  function autoCampo(el, valor) {
+    const atual = el.value.trim(), foiAuto = el.dataset.auto != null && atual === el.dataset.auto;
+    if (valor) { if (!atual || foiAuto) { el.value = valor; el.dataset.auto = valor; } }
+    else if (foiAuto) { el.value = ''; delete el.dataset.auto; }
+  }
+  function escolher(s) {
+    man.sel = s;
+    autoCampo($('#mnNome'), s ? s.nome : ''); autoCampo($('#mnUni'), s ? s.unidade : '');
+  }
+  function atualizarBusca() {
+    if (!man.aberto) return;
+    const q = $('#mnBusca').value, k = Folha.normMat(q), achados = buscarServidor(q);
+    const exato = achados.find((s) => s.k === k);
+    if (man.sel && man.sel.k !== k) escolher(null);
+    if (exato && !man.sel) escolher(exato);
+    const info = $('#mnInfo');
+    if (man.sel) {
+      const s = man.sel;
+      info.className = 'esc-base rz-w2 ok';
+      info.textContent = `✓ ${s.nome || 'Sem nome cadastrado'} · ${s.mat}${s.unidade ? ' · ' + s.unidade : ''}`;
+    } else if (k.length >= 2 && !achados.length && !man.carregando) {
+      info.className = 'esc-base rz-w2 sem';
+      info.textContent = temServidores()
+        ? 'Não encontrei esta matrícula nas fichas, na escala nem na base. Confira; se estiver certa, preencha o nome abaixo.'
+        : 'Você não tem acesso à lista de servidores: confira a matrícula e preencha o nome abaixo.';
+    } else { info.className = 'esc-base rz-w2'; info.textContent = man.carregando ? 'Carregando a lista de servidores...' : ''; }
+    const lista = man.sel ? [] : achados.slice(0, 8);
+    $('#mnRes').innerHTML = lista.length ? `<ul class="bs-lista">${lista.map((s) => `<li><button type="button" data-mnsel="${esc(s.k)}"><b>${esc(s.mat)}</b><span>${esc(s.nome || '—')}</span><em>${esc(s.unidade || '')}</em></button></li>`).join('')}</ul>${achados.length > 8 ? `<p class="conf-status">Mais ${achados.length - 8}: digite mais.</p>` : ''}` : '';
+    checarConflitos();
+  }
+
+  // horários de um dia -> { vazia } | { erro } | { batidas:['07:00','13:00'], minutos }
+  function lerBatidas(l) {
+    const mi = Parser.hmToMin, { e1, s1, e2, s2 } = l;
+    if (!l.data && !e1 && !s1 && !e2 && !s2) return { vazia: true };
+    if (!l.data) return { erro: 'Informe a data.' };
+    if (!e1 || !s1) return { erro: 'Informe a 1ª entrada e a 1ª saída.' };
+    if (mi(s1) <= mi(e1)) return { erro: 'A 1ª saída precisa ser depois da 1ª entrada.' };
+    const batidas = [e1, s1];
+    if (e2 || s2) {
+      if (!e2 || !s2) return { erro: 'Preencha a 2ª entrada e a 2ª saída, ou deixe as duas vazias.' };
+      if (mi(e2) < mi(s1)) return { erro: 'A 2ª entrada precisa ser depois da 1ª saída.' };
+      if (mi(s2) <= mi(e2)) return { erro: 'A 2ª saída precisa ser depois da 2ª entrada.' };
+      batidas.push(e2, s2);
+    }
+    let minutos = 0; for (let i = 0; i < batidas.length; i += 2) minutos += mi(batidas[i + 1]) - mi(batidas[i]);
+    return { batidas, minutos };
+  }
+
+  function renderLinhas() {
+    $('#mnLinhas').innerHTML = man.linhas.map((l) => `<div class="mn-dia" data-row="${l.id}">
+        <span class="mn-c mn-data" data-l="Data"><input type="date" data-k="data" value="${esc(l.data)}" aria-label="Data"></span>
+        ${HORAS.map(([k, r]) => `<span class="mn-c" data-l="${r}"><input type="time" data-k="${k}" value="${esc(l[k])}" aria-label="${r}"></span>`).join('')}
+        <span class="mn-tot" data-tot></span>
+        <button type="button" class="btn sm danger icon-only" data-mnrem="${l.id}" title="Tirar este dia" aria-label="Tirar este dia"><svg class="ico"><use href="#i-trash"/></svg></button>
+        <p class="mn-msg" data-msg></p></div>`).join('');
+    atualizarLinhas();
+  }
+  // total, avisos e erros de cada dia + resumo do rodapé (sem redesenhar os campos, para não perder o foco)
+  function atualizarLinhas() {
+    if (!man.aberto) return;
+    const vistos = new Map(); for (const l of man.linhas) if (l.data) vistos.set(l.data, (vistos.get(l.data) || 0) + 1);
+    let nOk = 0, nErr = 0, min = 0;
+    for (const l of man.linhas) {
+      const row = $(`#mnLinhas [data-row="${l.id}"]`); if (!row) continue;
+      const b = lerBatidas(l), rep = l.data && vistos.get(l.data) > 1;
+      const erro = rep ? 'Esta data aparece mais de uma vez.' : b.erro;
+      const mostra = !!erro && (man.verErros || rep || (l.e1 && l.s1) || ((l.e1 || l.s1) && !l.data));
+      if (!b.vazia) { if (erro) nErr++; else { nOk++; min += b.minutos; } }
+      row.querySelector('[data-tot]').innerHTML = b.batidas && !rep ? `<b>${hm(b.minutos)}</b>${l.data ? `<small>${esc(diaSem(l.data))}</small>` : ''}` : l.data ? `<b class="muted">—</b><small>${esc(diaSem(l.data))}</small>` : '<b class="muted">—</b>';
+      const msg = row.querySelector('[data-msg]');
+      msg.textContent = mostra ? erro : l.conflito ? '⚠ ' + l.conflito : '';
+      row.classList.toggle('err', !!mostra); row.classList.toggle('warn', !mostra && !!l.conflito);
+    }
+    $('#mnResumo').innerHTML = nOk ? `<b>${nOk}</b> dia(s) · <b>${hm(min)}</b> no total${nErr ? ` · <span class="manual-err">${nErr} dia(s) para corrigir</span>` : ''}` : nErr ? `<span class="manual-err">${nErr} dia(s) para corrigir</span>` : '<span class="muted">Preencha a data e os horários de cada dia.</span>';
+    $('#mnAdd span').textContent = nOk ? `Adicionar ${nOk} dia(s) à lista` : 'Adicionar à lista';
+  }
+
+  // Algum dos dias já existe para esta matrícula? (fichas salvas e fichas da lista). Só consulta, não grava nada.
+  async function checarConflitos() {
+    if (!man.aberto) return;
+    const k = man.sel ? man.sel.k : Folha.normMat($('#mnBusca')?.value || ''), n = ++man.seqCheca;
+    const datas = [...new Set(man.linhas.map((l) => l.data).filter(Boolean))], achou = new Map();
+    if (k && datas.length) {
+      const add = (iso, t) => { if (!achou.has(iso)) achou.set(iso, []); achou.get(iso).push(t); };
+      for (const i of items) if (Folha.normMat(i.d.matricula) === k) for (const x of i.d.dias) if (datas.includes(x.data)) add(x.data, 'na lista abaixo');
+      const cobre = hist.filter((f) => Folha.normMat(f.rf_servidores.matricula) === k && datas.some((iso) => f.periodo_inicio <= iso && iso <= f.periodo_fim));
+      for (const f of cobre) {
+        if (!diasCache.has(f.id)) { try { diasCache.set(f.id, await rpc('rf_dias', { p_token: token, p_folha: f.id })); } catch { continue; } }
+        if (n !== man.seqCheca) return;   // a pessoa já mudou a data ou o servidor
+        for (const d of diasCache.get(f.id) || []) if (datas.includes(d.dia)) add(d.dia, `já salvo (${hm(d.minutos)})`);
+      }
+    }
+    if (n !== man.seqCheca || !man.aberto) return;
+    for (const l of man.linhas) l.conflito = l.data && achou.has(l.data) ? `Dia ${achou.get(l.data).join(' e ')}: ao salvar, o que já existe é mantido e este dia é ignorado.` : '';
+    atualizarLinhas();
+  }
+
+  function gerarPeriodo() {
+    const de = $('#mnDe').value, ate = $('#mnAte').value, pula = $('#mnPulaFds').checked;
+    const h = Object.fromEntries(HORAS.map(([k]) => [k, $('#mnP' + k).value]));
+    if (!de || !ate) return toast('Informe as datas "De" e "Até".', 'err');
+    if (ate < de) return toast('A data "Até" precisa ser igual ou depois de "De".', 'err');
+    const teste = lerBatidas({ data: de, ...h }); if (teste.erro) return toast(teste.erro, 'err');
+    const datas = []; for (let d = de; d <= ate && datas.length <= 40; d = proxDia(d)) { const w = new Date(d + 'T12:00:00').getDay(); if (!pula || (w !== 0 && w !== 6)) datas.push(d); }
+    if (datas.length > 40) return toast('No máximo 40 dias de uma vez.', 'err');
+    const ja = new Set(man.linhas.map((l) => l.data).filter(Boolean));
+    const novas = datas.filter((d) => !ja.has(d)).map((d) => novaLinha({ data: d, ...h }));
+    if (!novas.length) return toast('Esses dias já estão na lista.', 'err');
+    man.linhas = [...man.linhas.filter((l) => !lerBatidas(l).vazia), ...novas].sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
+    $('#mnPer').classList.add('hidden'); $('[data-mn="periodo"]').setAttribute('aria-expanded', 'false');
+    renderLinhas(); checarConflitos();
+    toast(`${novas.length} dia(s) preenchido(s). Confira e ajuste o que for diferente.`, 'ok');
+  }
+
+  function adicionarManual() {
+    const q = $('#mnBusca').value.trim(), s = man.sel;
+    const mat = s ? s.mat : Folha.normMat(q), nome = $('#mnNome').value.trim().replace(/\s+/g, ' '), unidade = $('#mnUni').value.trim();
+    const motivo = $('#mnMotivo').value.trim().replace(/[\t\r\n]+/g, ' ');
+    if (!mat) { $('#mnBusca').focus(); return toast('Informe a matrícula do servidor.', 'err'); }
+    if (!/^[A-Z0-9]{4,20}$/.test(Folha.normMat(mat))) return toast('Matrícula inválida: use só letras e números, como DF1234567.', 'err');
+    if (!nome) { $('#mnNome').focus(); return toast('Informe o nome do servidor.', 'err'); }
+    const cheias = man.linhas.filter((l) => !lerBatidas(l).vazia);
+    if (!cheias.length) return toast('Preencha pelo menos um dia.', 'err');
+    const datas = cheias.map((l) => l.data);
+    if (cheias.some((l) => lerBatidas(l).erro) || new Set(datas).size !== datas.length) { man.verErros = true; atualizarLinhas(); return toast('Confira os dias marcados em vermelho.', 'err'); }
+    if (!s && !confirm(`A matrícula ${mat} não foi encontrada no sistema.\nConfira se está certa: ao salvar, ela será gravada como um servidor novo.\n\nAdicionar mesmo assim?`)) return;
+    const conf = cheias.filter((l) => l.conflito);
+    if (conf.length && !confirm(`${conf.length} dia(s) já existem para esta matrícula (${conf.map((l) => br(l.data)).join(', ')}).\nAo salvar, o que já existe é mantido e esses dias são ignorados.\n\nAdicionar mesmo assim?`)) return;
+    const dias = cheias.map((l) => {
+      const b = lerBatidas(l);
+      return { dia: +l.data.slice(8, 10), data: l.data, rotulo: tipoDoDia(l.data)[1], tipo: tipoDoDia(l.data)[0], batidas: b.batidas, minutos: b.minutos, avisos: [] };
+    }).sort((a, b) => a.data.localeCompare(b.data));
+    const ini = dias[0].data, fim = dias[dias.length - 1].data, total = dias.reduce((a, x) => a + x.minutos, 0);
+    const d = {
+      matricula: mat, nome, unidade, periodo_inicio: ini, periodo_fim: fim, jornada: '', dias,
+      total_min: total, excedente_min: null, avisos: [], paginas: 0,
+      arquivo: `Lançamento manual ${br(ini)}${fim !== ini ? ' a ' + br(fim) : ''}${motivo ? ' - ' + motivo : ''}`,
+    };
+    items.push({ id: ++seq, status: 'novo', msg: '', aberto: false, sel: true, manual: true, d });
+    renderImport();
+    marcarDuplicados().then(renderImport).catch(() => {});
+    toast(`${dias.length} dia(s) de ${primeiroNome(nome)} (${hm(total)}) na lista. Clique em "Salvar no banco" para gravar.`, 'ok');
+    // pronto para o próximo servidor
+    ['#mnBusca', '#mnNome', '#mnUni', '#mnMotivo'].forEach((q2) => { $(q2).value = ''; delete $(q2).dataset.auto; });
+    man.sel = null; man.verErros = false; man.linhas = [novaLinha()];
+    renderLinhas(); atualizarBusca(); $('#mnBusca').focus();
+  }
+
+  $('#btnManual').addEventListener('click', abrirManual);
+  $('#manual').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mn]'), sl = e.target.closest('[data-mnsel]'), rm = e.target.closest('[data-mnrem]');
+    const a = b && b.dataset.mn;
+    if (a === 'fechar') return fecharManual();
+    if (a === 'add') return adicionarManual();
+    if (a === 'gerar') return gerarPeriodo();
+    if (a === 'periodo') {
+      const p = $('#mnPer'), abrir = p.classList.contains('hidden'); p.classList.toggle('hidden', !abrir); b.setAttribute('aria-expanded', String(abrir));
+      if (abrir) { const u = man.linhas[man.linhas.length - 1]; HORAS.forEach(([k]) => { if (!$('#mnP' + k).value && u[k]) $('#mnP' + k).value = u[k]; }); $('#mnDe').focus(); }
+      return;
+    }
+    if (a === 'addDia') {
+      const u = man.linhas[man.linhas.length - 1], data = u && u.data ? proxDia(u.data) : '';
+      man.linhas.push(novaLinha({ data, e1: u?.e1 || '', s1: u?.s1 || '', e2: u?.e2 || '', s2: u?.s2 || '' }));
+      renderLinhas(); checarConflitos(); $(`#mnLinhas [data-row="${man.linhas[man.linhas.length - 1].id}"] input`).focus();
+      return;
+    }
+    if (rm) {
+      man.linhas = man.linhas.filter((l) => l.id !== +rm.dataset.mnrem); if (!man.linhas.length) man.linhas = [novaLinha()];
+      renderLinhas(); checarConflitos(); return;
+    }
+    if (sl) { const s = diretorio().get(sl.dataset.mnsel); if (s) { $('#mnBusca').value = s.mat; escolher(s); atualizarBusca(); $('#mnLinhas input').focus(); } }
+  });
+  $('#manual').addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'mnBusca') return atualizarBusca();
+    const row = t.closest('[data-row]'); if (!row || !t.dataset.k) return;
+    const l = man.linhas.find((x) => x.id === +row.dataset.row); if (!l) return;
+    l[t.dataset.k] = t.value;
+    if (t.dataset.k === 'data') checarConflitos();
+    atualizarLinhas();
+  });
+  $('#manual').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('input')) return;
+    e.preventDefault();   // Enter não envia nada sozinho: evita adicionar à lista sem querer
+    if (e.target.id === 'mnBusca') { const p = $('#mnRes [data-mnsel]'); if (p && !man.sel) p.click(); }
+    else if (e.ctrlKey || e.metaKey) adicionarManual();
+  });
 
   // ---------- servidores ----------
   const POR_PAGINA = 10;
@@ -553,6 +861,7 @@
     token = null; clearTimeout(idleT);
     ['rf_token', 'rf_nome', 'rf_mat', 'rf_srv'].forEach((k) => sessionStorage.removeItem(k));
     hist = []; histSel.clear(); items = []; renderImport(); diasCache.clear(); gate.etapa = 'matricula'; Recesso.limpar();
+    fecharManual(); man.pronto = false;
     gate.aviso = msg ? { msg, tipo: tipo || 'info' } : null;
     mostrarGate();
   }

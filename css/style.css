@@ -657,3 +657,63 @@ td.acima{color:#b42318;font-weight:700;background:#fff3f1}
 
 /* valor da hora trazido da base: aparece preenchido (verde), diferente do digitado à mão */
 .rz-f input.auto{background:#f0fbf4;border-color:#8fd0a8;color:#14532d;font-weight:600}
+
+/* Lançamento manual de ponto (aba Importar) */
+.manual-abrir{max-width:900px;margin:-10px auto 22px;padding:14px 16px 14px 18px;display:flex;align-items:center;gap:14px;position:relative;z-index:1;border-color:#d6e2f8;background:linear-gradient(90deg,#f5f8ff,#fff 70%)}
+.ma-ico{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#e3ecfd;color:var(--pri)}
+.ma-ico .ico{width:22px;height:22px}
+.ma-txt{flex:1;min-width:0;display:grid;gap:2px}
+.ma-txt b{font-size:15px;color:var(--ink)}
+.ma-txt span{font-size:13.5px;color:var(--muted)}
+.manual-abrir .btn{flex:none}
+.manual-abrir .btn .ico{width:16px;height:16px;margin-right:-4px}
+@media(max-width:640px){.manual-abrir{flex-wrap:wrap}.manual-abrir .btn{width:100%;justify-content:center}}
+
+.manual{max-width:900px;margin:0 auto 28px;padding:20px 22px;position:relative;z-index:1}
+.manual-cab{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:6px}
+.manual-cab h2{margin:0 0 3px;font-size:18px;display:flex;align-items:center;gap:8px}.manual-cab h2 .ico{color:var(--pri)}
+.manual-cab p{margin:0}
+.mn-passo{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.mn-passo h3{margin:0 0 10px;font-size:14px;display:flex;align-items:center;gap:8px;color:var(--ink)}
+.mn-passo h3 i{font-style:normal;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--pri);color:#fff;font-size:12px;font-weight:700}
+.mn-passo h3 small{font-weight:400}
+.rz-w4{grid-column:1/-1}
+.rz-w4:empty{display:none}
+
+.mn-cab,.mn-dia{display:grid;grid-template-columns:160px repeat(4,minmax(0,1fr)) 74px 34px;gap:8px;align-items:center}
+.mn-cab{font-size:12px;font-weight:600;color:var(--muted);padding:0 0 6px}
+.mn-cab .num{text-align:right}
+.mn-dia{padding:7px 0;border-top:1px dashed var(--line)}
+.mn-dia:first-child{border-top:0}
+.mn-dia input[type=date],.mn-dia input[type=time]{width:100%;font:inherit;font-size:14px;padding:7px 9px;border:1px solid #cdd7e8;border-radius:8px;background:#fff;min-width:0}
+.mn-dia input:focus,.mn-motivo:focus,.mn-per input:focus{outline:2px solid #bcd0f7;border-color:var(--pri)}
+
+.mn-tot{text-align:right;display:grid;line-height:1.15}
+.mn-tot b{font-size:15px;font-variant-numeric:tabular-nums}
+.mn-tot small{font-size:11.5px;color:var(--muted)}
+.mn-msg{grid-column:1/-1;margin:0;font-size:12.5px}
+.mn-msg:empty{display:none}
+.mn-dia.err .mn-msg{color:var(--err)}
+.mn-dia.err input{border-color:#e5a9a4}
+.mn-dia.warn .mn-msg{color:#7a4a00}
+.mn-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.mn-per{margin-top:10px;padding:12px;border:1px solid #c9d9f7;border-radius:10px;background:#f4f8ff;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-items:end}
+.mn-per input{font:inherit;font-weight:400;font-size:14px;padding:7px 9px;border:1px solid #cdd7e8;border-radius:8px;background:#fff;min-width:0}
+.mn-per .check{grid-column:span 3;font-size:13.5px}
+.mn-per .btn{grid-column:span 3;justify-self:end}
+.mn-motivo{width:100%;font:inherit;padding:9px 11px;border:1px solid #cdd7e8;border-radius:9px;background:#fff}
+.mn-rodape{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.mn-rodape p{margin:0;font-size:14px}
+.mn-rodape .rz-bt{margin:0}
+.manual-err{color:var(--err)}
+@media(max-width:760px){
+  .mn-cab{display:none}
+  .mn-dia{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 0}
+  .mn-data{grid-column:1/-1}
+  .mn-c[data-l]::before{content:attr(data-l);display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:3px}
+  .mn-tot{text-align:left;display:flex;gap:8px;align-items:baseline}
+  .mn-dia>.btn{justify-self:end}
+  .mn-per{grid-template-columns:repeat(2,minmax(0,1fr))}.mn-per .check,.mn-per .btn{grid-column:1/-1;justify-self:stretch}
+  .mn-rodape .rz-bt{width:100%}.mn-rodape .rz-bt .btn{flex:1;justify-content:center}
+}
+@media(max-width:600px){.manual{padding:14px}}
