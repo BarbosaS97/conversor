@@ -403,19 +403,27 @@
     const e = esc_.edit;
     el.innerHTML = `
       <div class="conf-nota"><svg class="ico"><use href="#i-info"/></svg><span><b>Escala do recesso</b> (a aba “1. Painel Recesso” da planilha): quem trabalha, em quais dias e quantos dias são compensação ou pecúnia. Digite as datas como na planilha, por exemplo <code>21, 22 e 23/12/2026 e 04, 05 e 06/01/2027</code>.</span></div>
-      <div class="filters">
-        <div class="field"><span>Buscar</span><input type="search" id="esFiltro" value="${X.esc(esc_.filtro)}" placeholder="matrícula, nome ou unidade"></div>
-        <div class="spacer"></div>
-        <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Importar o Painel (aba 1)<input type="file" id="esArq" accept=".xlsx,.xlsm,.xls" hidden></label>
-        <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Importar a portaria (dias exatos)<input type="file" id="esPort" accept=".xlsx,.xlsm,.xls" hidden></label>
-        <button class="btn primary" data-act="esNovo">Adicionar servidor</button>
+      <div class="es-barra">
+        <div class="busca-caixa es-busca"><svg class="ico"><use href="#i-busca"/></svg><input type="search" id="esFiltro" value="${X.esc(esc_.filtro)}" placeholder="Matrícula, nome ou unidade" aria-label="Pesquisar na escala" autocomplete="off" spellcheck="false"></div>
+        <div class="es-botoes">
+          <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Importar o Painel (aba 1)<input type="file" id="esArq" accept=".xlsx,.xlsm,.xls" hidden></label>
+          <label class="btn"><svg class="ico"><use href="#i-cloud"/></svg>Importar a portaria (dias exatos)<input type="file" id="esPort" accept=".xlsx,.xlsm,.xls" hidden></label>
+          <button class="btn primary" data-act="esNovo">Adicionar servidor</button>
+        </div>
       </div>
       ${e ? formEsc(e) : ''}
       ${esc_.semPar ? `<div class="conf-vazio" style="text-align:left"><b>Portaria: ${esc_.semPar.length} nome(s) sem correspondência na escala</b> (não foram gravados). Confira se o nome está escrito diferente ou se a pessoa falta na escala:<br>${esc_.semPar.map((x) => X.esc(x)).join(' · ')}<br><button class="btn sm" data-act="esFechaSem" style="margin-top:8px">Fechar aviso</button></div>` : ''}
-      ${nPend ? `<div class="esc-aviso-comp" role="alert"><b>${nPend} servidor(es) fora da portaria precisam ter a compensação marcada à mão.</b> Enquanto isso, ficam fora do TXT de pagamento. Clique em <b>Editar</b> e marque quais datas são de compensação.</div>` : ''}
-      <div class="filters" style="padding-top:4px"><label class="check"><input type="checkbox" id="esSoDiv" ${esc_.soDiv ? 'checked' : ''}> Mostrar só os que divergem da portaria</label>
-        ${nPend || esc_.soComp ? `<label class="check"><input type="checkbox" id="esSoComp" ${esc_.soComp ? 'checked' : ''}> Só quem precisa marcar a compensação (${nPend})</label>` : ''}
-        <span class="muted small">${nPort ? `${nPort} com dias da portaria${nMan ? ` · ${nMan} marcado(s) à mão` : ''} · <b style="color:#b24500">${nDiv} divergem do Painel</b>` : 'Portaria ainda não importada'}</span></div>
+      ${nPend ? `<div class="esc-aviso-comp" role="alert"><span class="eac-ico" aria-hidden="true">!</span>
+        <div class="eac-corpo"><b>${nPend} servidor(es) fora da portaria precisam ter a compensação marcada à mão</b>
+        <span>Enquanto isso, ficam fora do TXT de pagamento. Clique em <b>Editar</b> na linha da pessoa e marque quais datas são de compensação.</span></div>
+        ${esc_.soComp ? '' : `<button class="btn sm" data-act="esVerComp">Mostrar só esses</button>`}</div>` : ''}
+      <div class="es-filtros">
+        <div class="es-chips" role="group" aria-label="Filtros da escala">
+          <label class="es-chip ${esc_.soDiv ? 'on' : ''}"><input type="checkbox" id="esSoDiv" ${esc_.soDiv ? 'checked' : ''}>Só os que divergem da portaria</label>
+          ${nPend || esc_.soComp ? `<label class="es-chip ${esc_.soComp ? 'on' : ''}"><input type="checkbox" id="esSoComp" ${esc_.soComp ? 'checked' : ''}>Só quem precisa marcar a compensação <b>${nPend}</b></label>` : ''}
+        </div>
+        <div class="es-resumo">${nPort ? `<span class="es-pill">${nPort} com dias da portaria</span>${nMan ? `<span class="es-pill">${nMan} marcado(s) à mão</span>` : ''}<span class="es-pill ${nDiv ? 'warn' : 'ok'}">${nDiv ? `${nDiv} divergem do Painel` : 'Nenhuma divergência com o Painel'}</span>` : '<span class="es-pill">Portaria ainda não importada</span>'}</div>
+      </div>
       <p class="conf-status" title="Valor da hora = base salarial ÷ divisor × adicional (1,5x ou 2x)"><span class="dg-leg"><i class="pec">Pecúnia</i><i class="comp">Compensação</i></span> ${D.escala.length} servidor(es) na escala${f ? ` · ${todos.length} no filtro` : ''}${vis.length > lista.length ? ` · mostrando ${lista.length}` : ''}</p>
       <div class="tablewrap"><table class="cf stack">
         <thead><tr><th>Servidor(a)</th><th>Unidade</th><th>Escala</th><th title="Quantidade de dias de pecúnia e de compensação no Painel (aba 1 da planilha)">Dias no Painel</th><th class="num">Valor da hora</th><th></th></tr></thead>
@@ -685,6 +693,7 @@
       if (a === 'recarregar') { D.erro = ''; await carregar(true); return render(); }
       if (a === 'esNovo') { esc_.edit = { _novo: true, matricula: '', adicional: '2x', comp_dez: 0, pec_dez: 0, comp_jan: 0, pec_jan: 0, he_previas: 0 }; return rEscala(); }
       if (a === 'esFechaSem') { esc_.semPar = null; return rEscala(); }
+      if (a === 'esVerComp') { esc_.soComp = true; esc_.limite = 100; return rEscala(); }
       if (a === 'esCancelar') { esc_.edit = null; return rEscala(); }
       if (a === 'esMais') { esc_.limite += 200; return rEscala(); }
       if (a === 'esSalvar') {

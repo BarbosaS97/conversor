@@ -741,8 +741,6 @@ td.acima{color:#b42318;font-weight:700;background:#fff3f1}
 .cp-cont{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin:10px 0 0!important}
 .cp-ok{color:var(--ok);font-weight:600}.cp-dif{color:#a85f00;font-weight:600}
 .esc-pend{display:block;color:var(--err);font-weight:600;margin-top:4px}
-.esc-aviso-comp{margin:0 26px 8px;padding:10px 14px;border:1px solid #f0c9c9;border-radius:10px;background:#fdf1f0;color:#7a1f1a;font-size:13.5px;line-height:1.5}
-@media(max-width:600px){.esc-aviso-comp{margin:0 16px 8px}}
 
 /* Escala: tabela compacta (cabe sem rolar para o lado). Matrícula vai sob o nome; as 4 quantidades do Painel numa coluna;
    adicional sob o valor da hora. Vem por último para valer sobre as regras antigas da tabela da escala. */
@@ -920,3 +918,37 @@ body.com-faixa{padding-top:30px}
 body.com-faixa .topbar{top:30px}
 body.com-faixa #srvConteudo>.vistas{top:96px}
 @media(max-width:480px){.fv-longo{display:none}.fv-curto{display:inline}.faixa-versao{font-size:12.5px}}
+
+/* Escala: barra de pesquisa e ações, aviso de compensação e filtros */
+.es-barra{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:18px 0 4px}
+.es-busca{flex:1 1 260px;min-width:240px}
+.es-busca input[type=search]{width:100%;box-sizing:border-box;font:inherit;font-size:14.5px;height:44px;padding:0 14px 0 40px;border:1px solid #cdd7e8;border-radius:10px;background:#fff;min-width:0}
+.es-busca input[type=search]:focus{outline:2px solid #bcd0f7;border-color:var(--pri)}
+.es-busca input::placeholder{color:#97a3ba}
+.es-botoes{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
+.es-botoes .btn{height:44px}
+.esc-aviso-comp{display:flex;align-items:center;gap:14px;margin:16px 26px 4px;padding:14px 18px;border:1px solid #f1c3bf;border-left:5px solid #c62828;border-radius:12px;background:#fff6f5;color:#7f1d1d}
+.eac-ico{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:#c62828;color:#fff;font-weight:800;font-size:15px}
+.eac-corpo{flex:1;min-width:0;display:grid;gap:2px;font-size:13.5px;line-height:1.5}
+.eac-corpo>b{font-size:14.5px;color:#8e1b1b}.eac-corpo>span{color:#9a3b3b}
+.esc-aviso-comp .btn{flex:none;background:#fff;border-color:#e9b3ae;color:#8e1b1b}
+.esc-aviso-comp .btn:hover{background:#fdecea}
+.es-filtros{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:14px 0 2px}
+.es-chips{display:flex;flex-wrap:wrap;gap:8px}
+.es-chip{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid #cdd7e8;border-radius:999px;background:#fff;color:#33425f;font-size:13.5px;font-weight:500;cursor:pointer;user-select:none;transition:background .15s,border-color .15s}
+.es-chip:hover{border-color:#9fb6e0;background:#f6f9ff}
+.es-chip input{width:16px;height:16px;margin:0;accent-color:var(--pri);cursor:pointer}
+.es-chip.on{background:#eaf1ff;border-color:var(--pri);color:#173a85;font-weight:600}
+.es-chip b{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:#fdecea;color:#b42318;font-size:12px}
+.es-chip:has(input:focus-visible){outline:2px solid var(--pri);outline-offset:2px}
+.es-resumo{display:flex;flex-wrap:wrap;gap:6px}
+.es-pill{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:#f1f4fa;color:#4a5874;font-size:12.5px;font-weight:500}
+.es-pill.ok{background:#eaf7ef;color:#1f7a45}.es-pill.warn{background:#fff3e0;color:#a14a00;font-weight:600}
+@media(max-width:720px){
+  .es-busca{flex-basis:100%;max-width:none}
+  .es-botoes{margin-left:0;width:100%}.es-botoes .btn{flex:1 1 100%;justify-content:center}
+  .esc-aviso-comp{margin:14px 16px 4px;flex-wrap:wrap;align-items:flex-start;padding:14px;row-gap:10px}
+  .eac-corpo{flex:1 1 calc(100% - 42px)}
+  .esc-aviso-comp .btn{margin-left:42px}
+  .es-chip{height:auto;min-height:36px;padding:7px 14px}
+}
