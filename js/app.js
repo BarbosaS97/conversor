@@ -538,6 +538,7 @@
   let modalId = null;
   const abertaFolha = new Set();   // fichas com os dias expandidos (na janela)
   const diasCache = new Map();     // folha_id -> dias
+  let ajuste = null;               // dia sendo ajustado na janela: { fid, dia, pares: [['07:00','13:00'], ...] }
   const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   const nomeMes = (ym) => `${MESES[+ym.slice(5, 7) - 1]}/${ym.slice(0, 4)}`;
 
@@ -635,7 +636,7 @@
   $('#btnAtualizar').addEventListener('click', () => { carregarHistorico(); toast('Dados atualizados.'); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F5' && !$('#srvConteudo').classList.contains('hidden') && !$('#tab-servidores').classList.contains('hidden')) { e.preventDefault(); $('#btnAtualizar').click(); }
-    if (e.key === 'Escape') fecharModal();
+    if (e.key === 'Escape') { if (ajuste && modalId) { ajuste = null; renderModal(); } else fecharModal(); }   // com um ajuste aberto, Esc só cancela o ajuste
   });
   $('#pagBtns').addEventListener('click', (e) => { const b = e.target.closest('[data-pg]'); if (b && !b.disabled) { pagina = +b.dataset.pg; renderServidores(); } });
   $('#srvLista').addEventListener('change', (e) => {
@@ -669,18 +670,18 @@
   // Janela "digite sua senha para excluir". Fica aberta até acertar a senha ou cancelar.
   // acao(senha) deve devolver {ok, erro}; resolve com o resultado ou null se cancelou.
   const AVISO_RASTREIO = '<p class="aviso-rastreio">⚠ Esta ação é rastreada: a sua matrícula, a data e a hora ficam gravadas no sistema.</p>';
-  function confirmarComSenha({ titulo, texto, acao, botao = 'Excluir definitivamente', andamento = 'Excluindo...', perigo = true }) {
+  function confirmarComSenha({ titulo, texto, acao, botao = 'Excluir definitivamente', andamento = 'Excluindo...', perigo = true, rastreio = AVISO_RASTREIO }) {
     return new Promise((resolve) => {
       const ov = $('#modalSenha'), corpo = $('#senhaCorpo');
       corpo.innerHTML = `<form id="sForm" class="adm-gate">
         <div class="adm-icone ${perigo ? 'perigo' : ''}"><svg class="ico"><use href="#${perigo ? 'i-trash' : 'i-lock'}"/></svg></div>
-        <h2>${titulo}</h2><p class="adm-sub">${texto}</p>${AVISO_RASTREIO}
+        <h2>${titulo}</h2><p class="adm-sub">${texto}</p>${rastreio}
         ${campoSenha('sSenha', 'Digite a sua senha para confirmar', 'current-password')}
         <button class="btn ${perigo ? 'danger-solid' : 'primary'}" type="submit" data-rot="${botao}">${botao}</button>
         <button class="btn adm-cancelar" type="button" id="sCancelar">Cancelar</button>
         <p class="msg" id="sMsg" role="alert"></p></form>`;
       ov.classList.remove('hidden'); $('#sSenha').focus();
-      const fechar = (v) => { ov.classList.add('hidden'); corpo.innerHTML = ''; ov.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc_); resolve(v); };
+      const fechar = (v) => { ov.classList.add('hidden'); corpo.innerHTML = ''; ov.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc_, true); resolve(v); };
       const fora = (e) => { if (e.target === ov) fechar(null); };
       const esc_ = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); fechar(null); } };
       ov.addEventListener('mousedown', fora); document.addEventListener('keydown', esc_, true);
@@ -748,9 +749,41 @@
     Txt.baixar('totais_servidores.csv', '\ufeff' + linhas.join('\r\n'));
   });
 
+  // ----- ajuste de um dia já salvo (corrigir horários ou remover o dia) -----
+  const AVISO_AJUSTE = '<p class="aviso-rastreio">⚠ Este ajuste fica registrado no banco de dados (sua matrícula, a data, a hora e os horários de antes e de depois) para possível consulta, se necessário.</p>';
+  const paresDe = (b) => { const o = []; for (let i = 0; i < (b || []).length; i += 2) o.push([b[i] || '', b[i + 1] || '']); return o.length ? o : [['', '']]; };
+  // pares digitados -> { batidas, minutos } | { erro }. Períodos totalmente vazios são ignorados.
+  function lerAjuste(pares) {
+    const mi = Parser.hmToMin, usados = pares.filter((p) => p[0] || p[1]);
+    if (!usados.length) return { erro: 'Informe pelo menos uma entrada e uma saída (ou use “Remover este dia”).' };
+    const batidas = []; let minutos = 0, ult = -1;
+    for (let i = 0; i < usados.length; i++) {
+      const [e, s] = usados[i], n = `${i + 1}º período`;
+      if (!e || !s) return { erro: `Preencha a entrada e a saída do ${n}.` };
+      if (mi(e) < ult) return { erro: `A entrada do ${n} precisa ser depois da saída anterior.` };
+      if (mi(s) <= mi(e)) return { erro: `A saída do ${n} precisa ser depois da entrada.` };
+      batidas.push(e, s); minutos += mi(s) - mi(e); ult = mi(s);
+    }
+    return { batidas, minutos };
+  }
+  const ajTotalTxt = () => { const r = lerAjuste(ajuste ? ajuste.pares : []); return r.erro ? '—' : hm(r.minutos); };
+  const txtBatidas = (b, min) => `${(b || []).length ? b.join(' ') : 'sem batidas'} (${hm(min)})`;
+  async function rpcAjuste(args) {
+    try { return await rpc('rf_ajustar_dia', { p_token: token, ...args }); }
+    catch (err) {
+      if (/rf_ajustar_dia|could not find the function|schema cache/i.test(err.message)) return { ok: false, erro: 'O ajuste ainda não foi instalado no banco: falta rodar o arquivo sql/rf_ajustar_dia.sql no Supabase.' };
+      throw err;
+    }
+  }
+  async function depoisDoAjuste(fid, msg) {
+    ajuste = null; diasCache.delete(fid);
+    await carregarDias(fid); toast(msg, 'ok'); await carregarHistorico();
+    if (modalId) renderModal();
+  }
+
   // ----- janela do servidor -----
   function abrirModal(id) { modalId = id; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; renderModal(); }
-  function fecharModal() { modalId = null; $('#modal').classList.add('hidden'); document.body.style.overflow = ''; }
+  function fecharModal() { modalId = null; ajuste = null; $('#modal').classList.add('hidden'); document.body.style.overflow = ''; }
   $('#mFechar').addEventListener('click', fecharModal);
   $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') fecharModal(); });
 
@@ -768,10 +801,23 @@
     const diasHtml = (fid) => {
       const d = diasCache.get(fid);
       if (!d) return '<div class="f-dias muted">Carregando dias...</div>';
-      return `<div class="f-dias"><table class="dias"><thead><tr><th>Data</th><th>Dia</th><th>Tipo</th><th>Batidas</th><th class="num">Horas</th></tr></thead><tbody>
-        ${d.map((x) => `<tr><td class="dt">${br(x.dia)}</td><td>${diaSemana(x.dia)}</td><td>${tipoDia(x)}</td><td>${pares(x.batidas)}</td><td class="num"><b>${hm(x.minutos)}</b></td></tr>`).join('')}
-        </tbody><tfoot><tr><td colspan="4">Total de ${d.length} dia(s)</td><td class="num">${hm(d.reduce((a, x) => a + x.minutos, 0))}</td></tr></tfoot></table></div>`;
+      const editando = (x) => ajuste && ajuste.fid === fid && ajuste.dia === x.dia;
+      return `<div class="f-dias"><table class="dias"><thead><tr><th>Data</th><th class="dsem">Dia</th><th class="dtipo">Tipo</th><th>Batidas</th><th class="num">Horas</th><th class="aj-th"><span class="sr-only">Ajustar</span></th></tr></thead><tbody>
+        ${d.map((x) => `<tr class="${editando(x) ? 'aj-ativo' : ''}"><td class="dt">${br(x.dia)}<small class="dt-sem">${diaSemana(x.dia)} ${tipoDia(x)}</small></td><td class="dsem">${diaSemana(x.dia)}</td><td class="dtipo">${tipoDia(x)}</td><td>${pares(x.batidas)}</td><td class="num"><b>${hm(x.minutos)}</b></td>
+          <td class="aj-td">${editando(x) ? '' : `<button class="btn sm aj-btn" data-ajd="${fid}|${x.dia}" title="Corrigir os horários ou remover este dia"><svg class="ico"><use href="#i-edit"/></svg><span>Ajustar</span></button>`}</td></tr>
+          ${editando(x) ? `<tr class="aj-linha"><td colspan="6">${editorAjuste(x, d.length)}</td></tr>` : ''}`).join('')}
+        </tbody><tfoot><tr><td>Total de ${d.length} dia(s)</td><td class="dsem"></td><td class="dtipo"></td><td></td><td class="num">${hm(d.reduce((a, x) => a + x.minutos, 0))}</td><td></td></tr></tfoot></table></div>`;
     };
+    const editorAjuste = (x, nDias) => `<div class="aj-box" role="group" aria-label="Ajustar ${br(x.dia)}">
+      <div class="aj-tit"><b>Ajustar ${br(x.dia)} · ${diaSemana(x.dia)}</b><span>Hoje no banco: ${pares(x.batidas) || '<em>sem batidas</em>'} <b>${hm(x.minutos)}</b></span></div>
+      <div class="aj-pares">${ajuste.pares.map((p, i) => `<div class="aj-par"><span class="aj-rot">${i + 1}º período</span>
+        <input type="time" data-ajk="${i}-0" value="${esc(p[0])}" aria-label="Entrada do ${i + 1}º período"><i>→</i><input type="time" data-ajk="${i}-1" value="${esc(p[1])}" aria-label="Saída do ${i + 1}º período">
+        ${ajuste.pares.length > 1 ? `<button type="button" class="btn sm icon-only aj-menos" data-ajmenos="${i}" title="Tirar este período" aria-label="Tirar o ${i + 1}º período">×</button>` : ''}</div>`).join('')}
+        ${ajuste.pares.length < 6 ? '<button type="button" class="btn sm aj-mais" data-ajmais>+ Período</button>' : ''}</div>
+      <div class="aj-res"><span>Novo total do dia: <b id="ajTotal">${ajTotalTxt()}</b></span><p class="aj-msg" id="ajMsg" role="alert"></p></div>
+      ${AVISO_AJUSTE}
+      <div class="aj-acoes">${nDias > 1 ? '<button type="button" class="btn sm danger" data-ajrem>Remover este dia</button>' : '<span class="muted small">Único dia da ficha: para tirá-lo, exclua a ficha.</span>'}
+        <div class="spacer"></div><button type="button" class="btn sm" data-ajcanc>Cancelar</button><button type="button" class="btn sm primary" data-ajsalvar>Salvar ajuste</button></div></div>`;
     $('#mCorpo').innerHTML = `
       <div class="m-head"><h2>${esc(s.nome)}</h2><p>${esc(s.matricula)} · ${esc(s.unidade)}</p></div>
       <div class="m-stats">
@@ -810,12 +856,56 @@
     catch (err) { toast('Erro: ' + err.message); }
   }
 
+  // horários digitados no ajuste: guarda no estado e atualiza o total sem redesenhar (não perde o foco)
+  $('#mCorpo').addEventListener('input', (e) => {
+    const k = e.target.dataset.ajk; if (!k || !ajuste) return;
+    const [i, j] = k.split('-').map(Number); if (ajuste.pares[i]) ajuste.pares[i][j] = e.target.value;
+    const t = $('#ajTotal'); if (t) t.textContent = ajTotalTxt();
+    const m = $('#ajMsg'); if (m) m.textContent = '';
+  });
   $('#mCorpo').addEventListener('click', async (e) => {
     const tf = e.target.closest('[data-tfolha]'), ft = e.target.closest('[data-ftxt]'), st = e.target.closest('[data-stxt]');
     const del = e.target.closest('[data-del]'), dsrv = e.target.closest('[data-delsrv]');
+    // ajuste de dia
+    const ajd = e.target.closest('[data-ajd]');
+    if (ajd) {
+      const [fid, dia] = ajd.dataset.ajd.split('|'), x = (diasCache.get(fid) || []).find((d) => d.dia === dia);
+      if (!x) return;
+      ajuste = { fid, dia, pares: paresDe(x.batidas) }; renderModal();
+      return $('#mCorpo [data-ajk="0-0"]')?.focus();
+    }
+    if (ajuste && e.target.closest('[data-ajcanc]')) { ajuste = null; return renderModal(); }
+    if (ajuste && e.target.closest('[data-ajmais]')) { ajuste.pares.push(['', '']); renderModal(); return $(`#mCorpo [data-ajk="${ajuste.pares.length - 1}-0"]`)?.focus(); }
+    const ajm = ajuste && e.target.closest('[data-ajmenos]');
+    if (ajm) { ajuste.pares.splice(+ajm.dataset.ajmenos, 1); return renderModal(); }
+    if (ajuste && (e.target.closest('[data-ajsalvar]') || e.target.closest('[data-ajrem]'))) {
+      const remover = !!e.target.closest('[data-ajrem]'), { fid, dia } = ajuste;
+      const x = (diasCache.get(fid) || []).find((d) => d.dia === dia), nome = hist.find((f) => f.id === fid)?.rf_servidores?.nome || '';
+      if (!x) return;
+      const antes = txtBatidas(x.batidas, x.minutos);
+      if (remover) {
+        const ok = await confirmarComSenha({
+          titulo: 'Remover dia da ficha', perigo: true, botao: 'Remover dia', andamento: 'Removendo...', rastreio: AVISO_AJUSTE,
+          texto: `<b>${esc(nome)}</b> · ${br(dia)}<br>O dia <b>${esc(antes)}</b> sai da ficha, e as horas da ficha são recalculadas. A ficha volta para “Novas”.`,
+          acao: (senha) => rpcAjuste({ p_folha: fid, p_dia: dia, p_batidas: null, p_remover: true, p_senha: senha }),
+        });
+        if (ok) await depoisDoAjuste(fid, `Dia ${br(dia)} removido da ficha.`);
+        return;
+      }
+      const r = lerAjuste(ajuste.pares);
+      if (r.erro) { const m = $('#ajMsg'); if (m) m.textContent = r.erro; return; }
+      if (r.batidas.join(' ') === (x.batidas || []).join(' ') && r.minutos === x.minutos) { const m = $('#ajMsg'); if (m) m.textContent = 'Nada mudou: os horários estão iguais aos do banco.'; return; }
+      const ok = await confirmarComSenha({
+        titulo: 'Ajustar dia', perigo: false, botao: 'Salvar ajuste', andamento: 'Salvando...', rastreio: AVISO_AJUSTE,
+        texto: `<b>${esc(nome)}</b> · ${br(dia)}<br>Antes: <b>${esc(antes)}</b><br>Depois: <b>${esc(txtBatidas(r.batidas, r.minutos))}</b><br>A ficha volta para “Novas”.`,
+        acao: (senha) => rpcAjuste({ p_folha: fid, p_dia: dia, p_batidas: r.batidas, p_remover: false, p_senha: senha }),
+      });
+      if (ok) await depoisDoAjuste(fid, `Dia ${br(dia)} ajustado: ${hm(r.minutos)}.`);
+      return;
+    }
     if (tf) {
       e.preventDefault(); const id = tf.dataset.tfolha;
-      if (abertaFolha.has(id)) { abertaFolha.delete(id); renderModal(); }
+      if (abertaFolha.has(id)) { abertaFolha.delete(id); if (ajuste?.fid === id) ajuste = null; renderModal(); }
       else { abertaFolha.add(id); renderModal(); await carregarDias(id); renderModal(); }
     }
     const tg = e.target.closest('[data-tog]');
