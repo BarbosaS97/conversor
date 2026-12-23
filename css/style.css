@@ -717,3 +717,72 @@ td.acima{color:#b42318;font-weight:700;background:#fff3f1}
   .mn-rodape .rz-bt{width:100%}.mn-rodape .rz-bt .btn{flex:1;justify-content:center}
 }
 @media(max-width:600px){.manual{padding:14px}}
+
+/* Escala: compensação marcada à mão (quem não está na portaria) */
+.esc-comp{border:1px solid #c9d9f7;border-radius:10px;background:#fff;padding:12px 14px}
+.esc-comp>b{font-size:13px}
+.esc-comp p{margin:4px 0 8px}
+.cp-dias{display:flex;flex-wrap:wrap;gap:6px}
+.cp-d{display:grid;justify-items:center;gap:1px;min-width:78px;padding:6px 10px;border-radius:9px;border:1px solid;font:inherit;font-weight:700;font-size:14px;cursor:pointer;line-height:1.1}
+.cp-d small{font-size:10.5px;font-weight:600}
+.cp-d.pec{background:#eef4ff;border-color:#c5d6f6;color:#1d3f8a}
+.cp-d.comp{background:#fff1e3;border-color:#f2c58f;color:#8a4a00}
+.cp-d:hover{filter:brightness(.97)}
+.cp-d:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.cp-cont{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin:10px 0 0!important}
+.cp-ok{color:var(--ok);font-weight:600}.cp-dif{color:#a85f00;font-weight:600}
+.esc-pend{display:block;color:var(--err);font-weight:600;margin-top:4px}
+.esc-aviso-comp{margin:0 26px 8px;padding:10px 14px;border:1px solid #f0c9c9;border-radius:10px;background:#fdf1f0;color:#7a1f1a;font-size:13.5px;line-height:1.5}
+@media(max-width:600px){.esc-aviso-comp{margin:0 16px 8px}}
+
+/* Escala: tabela compacta (cabe sem rolar para o lado). Matrícula vai sob o nome; as 4 quantidades do Painel numa coluna;
+   adicional sob o valor da hora. Vem por último para valer sobre as regras antigas da tabela da escala. */
+#vEscala table.cf{width:100%;table-layout:auto}
+#vEscala table.cf th,#vEscala table.cf td{padding-left:10px;padding-right:10px;vertical-align:middle}
+#vEscala table.cf td.nome{min-width:170px;max-width:240px}
+#vEscala .es-nome{display:block;font-weight:600;line-height:1.3}
+#vEscala .es-mat{display:block;color:var(--muted);font-size:12px;font-weight:500;margin-top:2px;font-variant-numeric:tabular-nums}
+#vEscala .es-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+#vEscala td.es-uni{white-space:normal;min-width:70px;max-width:130px}
+#vEscala td.esc-txt{white-space:normal;min-width:220px;max-width:none;width:40%}
+#vEscala .dg-rot{min-width:0;margin-right:4px}
+#vEscala td.es-cont{white-space:nowrap;font-size:12.5px;color:#33425f}
+#vEscala td.es-cont span{display:block;line-height:1.6}
+#vEscala td.es-cont b{display:inline-block;min-width:28px;color:var(--ink)}
+#vEscala td.es-hora{white-space:nowrap}
+#vEscala .es-adic{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+#vEscala td.es-acoes{width:1%;white-space:nowrap}
+#vEscala td.es-acoes .btn+.btn{margin-left:4px}
+@media(max-width:1100px) and (min-width:721px){
+  #vEscala table.cf th,#vEscala table.cf td{padding-left:7px;padding-right:7px}
+  #vEscala table.cf td.nome{min-width:130px}
+  #vEscala td.esc-txt{min-width:0;width:auto}
+  #vEscala td.es-uni{max-width:100px;min-width:60px}
+  #vEscala td.es-cont{white-space:normal;min-width:90px}
+  #vEscala td.es-hora{white-space:normal}
+  #vEscala td.es-acoes .btn+.btn{margin-left:0;margin-top:4px}
+  #vEscala td.es-acoes .btn{display:flex;width:100%;justify-content:center}
+}
+@media(max-width:860px) and (min-width:721px){
+  #vEscala table.cf th,#vEscala table.cf td{padding-left:5px;padding-right:5px}
+  #vEscala table.cf td.nome{min-width:110px}
+  #vEscala td.es-cont{min-width:80px}
+}
+@media(max-width:720px){
+  #vEscala table.cf td.nome{max-width:none;flex-wrap:wrap;padding-right:0}
+  #vEscala table.cf td.nome>*{flex-basis:100%}
+  #vEscala table.cf td.nome{row-gap:0}
+  #vEscala table.cf td.nome .es-badges:empty{display:none}
+  #vEscala td.es-uni{max-width:none;min-width:0}
+  #vEscala td.es-hora{flex-wrap:wrap;justify-content:flex-end;column-gap:8px;row-gap:2px}
+  #vEscala td.es-hora::before{margin-right:auto}
+  #vEscala td.es-hora .es-adic{flex-basis:100%;margin-top:0}
+  #vEscala td.esc-txt{flex-wrap:wrap;row-gap:4px}
+  #vEscala td.esc-txt::before{flex-basis:100%}
+  #vEscala td.esc-txt>*{flex-basis:100%;text-align:left;justify-content:flex-start}
+  #vEscala td.esc-txt .dg-rot{width:100%;text-align:left}
+  #vEscala td.esc-txt{width:auto;min-width:0}
+  #vEscala td.es-cont,#vEscala td.es-hora{white-space:normal;text-align:right}
+  #vEscala td.es-acoes{width:auto}
+}
+.cp-cont .btn.sm{margin-left:8px;vertical-align:middle;font-weight:600}

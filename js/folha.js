@@ -85,6 +85,7 @@
   function calcular(plan, fichas, op) {
     const cfg = op.cfg, mesNum = op.mesNum || +op.mes.slice(5, 7), ano = +op.mes.slice(0, 4);   // mesNum: coluna do Painel / layout (no modo teste pode diferir do mês real das fichas)
     const conf = mesNum === 12 ? cfg.dez : cfg.jan;
+    const hoje = op.hoje || new Date().toLocaleDateString('sv-SE');   // AAAA-MM-DD no horário local
     const res = [];
     const mats = new Set([...plan.painel.keys(), ...fichas.keys()]);
     for (const m of mats) {
@@ -95,10 +96,17 @@
       const nComp = !p ? 0 : port ? [...p.compDatas].filter((d) => mesDe(d) === mesNum).length : p.comp[mesNum] || 0;
       const nPecPrev = !p ? 0 : port ? p.periodoPort.filter((d) => mesDe(d) === mesNum && !p.compDatas.has(d)).length : p.pec[mesNum] || 0;
       r.nComp = nComp; r.previstos = nComp + nPecPrev;
+      // Recesso em andamento: as comparações de quantidade de dias só consideram os dias da escala até hoje (inclusive).
+      // Dias da escala ainda por vir não geram aviso. Não muda o cálculo dos valores. No modo teste as datas não valem.
+      const isoDe = (dm) => `${ano}-${dm.slice(3, 5)}-${dm.slice(0, 2)}`;
+      const futuros = !p || op.simulado ? [] : [...p.escala].filter((dm) => mesDe(dm) === mesNum && isoDe(dm) > hoje);
+      const prevHoje = Math.max(0, r.previstos - futuros.length);
+      const compHoje = !p ? 0 : port ? [...p.compDatas].filter((dm) => mesDe(dm) === mesNum && isoDe(dm) <= hoje).length : futuros.length ? null : nComp;   // null: ainda não dá para saber
+      r.previstosAteHoje = prevHoje; r.diasFuturos = futuros.length;
       if (p && !f && !r.previstos) continue;            // do Painel, sem dias neste mês: não interessa aqui
       res.push(r);
       if (!p) { if (dias.length) r.erros.push('Não está no Painel: não será incluído no TXT.'); else continue; }
-      if (p && !f) { if (r.previstos) r.avisos.push(`Painel prevê ${r.previstos} dia(s) em ${String(mesNum).padStart(2, '0')}/${ano} e não há ficha enviada.`); r.semFicha = true; }
+      if (p && !f) { if (prevHoje) r.avisos.push(`Painel prevê ${prevHoje} dia(s) até hoje em ${String(mesNum).padStart(2, '0')}/${ano} e não há ficha enviada.`); r.semFicha = true; }
       if (!dias.length) { if (f) r.avisos.push('Ficha sem dias neste mês.'); r.horasPec = 0; r.valor = 0; r.ir = 0; continue; }
 
       // validade do dia e modalidade
@@ -113,7 +121,16 @@
       else if (op.regra === 'primeiros') ordem.sort((a, b) => a - b);
       else ordem.sort((a, b) => b - a);
       const comp = new Set(ordem.slice(0, Math.min(nComp, dentro.length)).map((i) => dentro[i]));
-      for (const d of dias) d.mod = d.foraEscala ? 'fora' : (port ? p.compDatas.has(dmDe(d)) : comp.has(d)) ? 'comp' : 'pec';
+      // Sem os dias exatos (portaria ou marcação à mão), a compensação é estimada nas DATAS DA ESCALA do mês (os últimos ou os
+      // primeiros dias dela, como mostra a aba Escala), e não nos dias que já chegaram: assim, no meio do recesso, os dias já
+      // enviados não viram compensação só por serem os mais recentes. "Menores" depende das horas, então usa os dias enviados.
+      let compEsc = null;
+      if (p && !port && !op.simulado && op.regra !== 'menores') {
+        const doMes = [...p.escala].filter((dm) => mesDe(dm) === mesNum).sort((a, b) => +a.slice(0, 2) - +b.slice(0, 2));
+        const n = Math.min(nComp, doMes.length);
+        compEsc = new Set(op.regra === 'primeiros' ? doMes.slice(0, n) : doMes.slice(doMes.length - n));
+      }
+      for (const d of dias) d.mod = d.foraEscala ? 'fora' : (port ? p.compDatas.has(dmDe(d)) : compEsc ? compEsc.has(dmDe(d)) : comp.has(d)) ? 'comp' : 'pec';
       r.dias = dias;
       r.semPortaria = !!p && !port && nComp > 0;
       r.fora = dias.filter((d) => d.foraEscala).map(dmDe);
@@ -121,10 +138,12 @@
       if (p && !op.simulado && !p.escala.size) r.erros.push('Sem datas de escala cadastradas: não será incluído no TXT.');
       else if (r.fora.length) r.avisos.push(`ATENÇÃO: ${r.fora.length} dia(s) fora da escala NÃO foram pagos: ${r.fora.join(', ')}.`);
       const nCompReal = dentro.filter((d) => d.mod === 'comp').length;   // como a "CONFERÊNCIA COMP." da planilha
-      if (p && nCompReal !== nComp && nComp <= dentro.length) r.avisos.push(`Compensação nos dias trabalhados (${nCompReal} dia(s)) difere do Painel (${nComp} dia(s)).`);
-      if (p && nComp > dentro.length) r.avisos.push(`Painel prevê ${nComp} dia(s) de compensação, mas só há ${dentro.length} dia(s) trabalhado(s) na escala.`);
-      if (p && r.previstos && r.previstos !== dentro.length) r.avisos.push(`Dias trabalhados na escala (${dentro.length}) diferem dos previstos no Painel (${r.previstos}).`);
-      if (r.semPortaria) r.avisos.push('Sem datas da portaria: os dias de compensação foram estimados.');
+      if (p && compHoje != null && nCompReal !== compHoje && compHoje <= dentro.length) r.avisos.push(`Compensação nos dias trabalhados (${nCompReal} dia(s)) difere do Painel (${compHoje} dia(s)${futuros.length ? ' até hoje' : ''}).`);
+      if (p && compHoje != null && compHoje > dentro.length) r.avisos.push(`Painel prevê ${compHoje} dia(s) de compensação${futuros.length ? ' até hoje' : ''}, mas só há ${dentro.length} dia(s) trabalhado(s) na escala.`);
+      if (p && prevHoje && prevHoje !== dentro.length) r.avisos.push(`Dias trabalhados na escala (${dentro.length}) diferem dos previstos no Painel até hoje (${prevHoje}).`);
+      // Fora da portaria e com compensação na escala: alguém precisa marcar os dias à mão (aba Escala). Até lá, fica fora do TXT.
+      if (r.semPortaria && !op.simulado) { r.compIndefinida = true; r.erros.push('Compensação não definida: esta pessoa não está na portaria. Marque os dias de compensação na aba Escala (Editar). Fica fora do TXT até lá; os valores mostrados são uma estimativa.'); }
+      else if (r.semPortaria) r.avisos.push('Sem datas da portaria: os dias de compensação foram estimados.');
       if (dentro.some((d) => d.minutos > cfg.autorizadaMin)) r.excedente = dentro.reduce((a, d) => a + Math.max(0, d.minutos - cfg.autorizadaMin), 0);
 
       const somaPec = dias.filter((d) => d.mod === 'pec').reduce((a, d) => a + d.valido, 0);

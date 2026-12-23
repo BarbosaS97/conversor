@@ -9,7 +9,7 @@
   // dados do banco (cache da sessão)
   const D = { param: null, escala: null, totais: null, baseSt: null, carregando: false, erro: '' };
   const conf = { sim: 12, mes: '', regra: 'ultimos', res: [], aberto: new Set(), soAvisos: false, quem: 'com', diasOk: false, ocupado: false, status: '', erroDias: '', plan: null };
-  const esc_ = { filtro: '', edit: null, limite: 100, soDiv: false, semPar: null };
+  const esc_ = { filtro: '', edit: null, limite: 100, soDiv: false, soComp: false, semPar: null };
   const pz = { rascunho: null, sujo: false };
   const bs = { status: '', ocupado: false, q: '', edit: null };
   let vista = 'fichas';
@@ -296,12 +296,60 @@
 
   // ---------------- ESCALA ----------------
   const CAMPOS_ESC = ['matricula', 'area', 'unidade', 'secao', 'escala_texto', 'comp_dez', 'pec_dez', 'comp_jan', 'pec_jan', 'he_previas', 'adicional'];
+  // Compensação marcada à mão (quem não está na portaria): gravada nos mesmos campos da portaria, com "MANUAL " na frente do
+  // período. A leitura das datas ignora o texto, então para o cálculo é igual à portaria; o prefixo só serve para a tela distinguir.
+  const MANUAL = 'MANUAL ';
+  const ehManual = (r) => String(r?.portaria_periodo || '').startsWith('MANUAL');
+  const daPortaria = (r) => !!r?.portaria_periodo && !ehManual(r);
+  const precisaComp = (r) => !r.portaria_periodo && ((+r.comp_dez || 0) + (+r.comp_jan || 0)) > 0;
+  const ordemDM = (a, b) => (((+a.slice(3, 5) + 5) % 12) * 100 + +a.slice(0, 2)) - (((+b.slice(3, 5) + 5) % 12) * 100 + +b.slice(0, 2));
+  const datasEscalaTxt = (txt) => [...Folha.parseEscala(txt)].sort(ordemDM);
+
   // Datas de cada pessoa separadas em pecúnia e compensação, para ver de relance.
   function celulaDias(r) {
     const d = Folha.diasEscala(r);
     if (!d.dias.length) return '<span class="muted">Sem datas cadastradas</span>';
     const grupo = (mod, rot) => { const l = d.dias.filter((x) => x.mod === mod); return l.length ? `<div class="dg dg-${mod}"><span class="dg-rot">${rot} <b>${l.length}</b></span>${l.map((x) => `<i>${x.dm}</i>`).join('')}</div>` : ''; };
-    return grupo('pec', 'Pecúnia') + grupo('comp', 'Compensação') + (d.estimado ? '<small class="muted">Compensação estimada: a portaria ainda não foi importada.</small>' : '');
+    const nota = precisaComp(r) ? '<small class="esc-pend">Fora da portaria: marque os dias de compensação em Editar.</small>'
+      : ehManual(r) ? '<small class="muted">Compensação marcada à mão.</small>' : d.estimado ? '<small class="muted">Compensação estimada: a portaria ainda não foi importada.</small>' : '';
+    return grupo('pec', 'Pecúnia') + grupo('comp', 'Compensação') + nota;
+  }
+
+  // Quantidades do Painel por mês, numa célula só (só os meses com algum dia).
+  function celulaPainel(r) {
+    const ln = [['Dez', r.pec_dez, r.comp_dez], ['Jan', r.pec_jan, r.comp_jan]].filter(([, p, c]) => +p || +c)
+      .map(([m, p, c]) => `<span><b>${m}</b> ${+p || 0} pec. · ${+c || 0} comp.</span>`);
+    return ln.length ? ln.join('') : '<span class="muted">Sem dias</span>';
+  }
+
+  // Marcação da compensação no formulário: as datas da escala viram botões (pecúnia / compensação).
+  function renderComp() {
+    const el = X.$('#esComp'), e = esc_.edit; if (!el || !e) return;
+    const campo = (k) => X.$(`#vEscala [data-es="${k}"]`);
+    if (daPortaria(e)) {
+      const comp = Folha.datasDe(e.comp_datas || '');
+      el.innerHTML = `<b>Dias de compensação</b><p class="muted small">Definidos pela portaria: ${comp.length ? comp.join(', ') : 'nenhum'}.</p>`;
+      return;
+    }
+    const datas = datasEscalaTxt(campo('escala_texto')?.value || '');
+    if (!e._comp) e._comp = new Set(ehManual(e) ? Folha.datasDe(e.comp_datas || '') : []);
+    const quer = { 12: pn(campo('comp_dez')?.value || '0') || 0, 1: pn(campo('comp_jan')?.value || '0') || 0 };
+    if (!datas.length) { el.innerHTML = '<b>Dias de compensação</b><p class="muted small">Digite as datas da escala acima para marcar quais dias são de compensação.</p>'; return; }
+    const conta = (mes) => datas.filter((dm) => +dm.slice(3, 5) === mes && e._comp.has(dm)).length;
+    const mesInfo = [[12, 'Dezembro'], [1, 'Janeiro']].filter(([m]) => quer[m] || datas.some((dm) => +dm.slice(3, 5) === m)).map(([m, nome]) => {
+      const n = conta(m), q = quer[m], ok = n === q, mes = nome.toLowerCase();
+      const txt = ok ? (q ? `${nome}: ${n} de ${q} dia(s) de compensação marcados ✓` : `${nome}: sem compensação ✓`)
+        : n < q ? `${nome}: ${n} de ${q} marcados. O campo "Dias de compensação em ${mes}" diz ${q}, falta marcar ${q - n}.`
+        : `${nome}: ${n} marcados, mas o campo "Dias de compensação em ${mes}" diz ${q}. Desmarque ${n - q} ou corrija o campo.`;
+      const doMes = datas.filter((dm) => +dm.slice(3, 5) === m);
+      const atalho = !ok && q > 0 && q === doMes.length ? ` <button type="button" class="btn sm" data-escomptodos="${m}">Marcar os ${q} dias de ${mes} como compensação</button>` : '';
+      return `<span class="${ok ? 'cp-ok' : 'cp-dif'}">${txt}${atalho}</span>`;
+    }).join('');
+    const definida = e._compMexido || ehManual(e), precisa = !definida && (quer[12] + quer[1]) > 0;
+    el.innerHTML = `<b>Dias de compensação</b> ${definida ? '<span class="badge b-info">Marcada à mão</span>' : precisa ? '<span class="badge b-err">Ainda não definida</span>' : ''}
+      <p class="muted small">Clique nas datas que são de <b>compensação</b> (folga). As demais são <b>pecúnia</b> (pagas).${precisa || definida ? '' : ' Só é preciso marcar se a pessoa tiver dias de compensação.'}</p>
+      <div class="cp-dias">${datas.map((dm) => `<button type="button" class="cp-d ${e._comp.has(dm) ? 'comp' : 'pec'}" data-escomp="${dm}" aria-pressed="${e._comp.has(dm)}">${dm}<small>${e._comp.has(dm) ? 'Compensação' : 'Pecúnia'}</small></button>`).join('')}</div>
+      <p class="cp-cont">${mesInfo}</p>`;
   }
   // Valor da hora (com o adicional) de cada pessoa: base ÷ divisor × multiplicador, igual ao cálculo do pagamento.
   function horaCalculada(r) {
@@ -324,8 +372,9 @@
     const f = esc_.filtro.trim().toUpperCase();
     const todos = D.escala.filter((r) => !f || [r.matricula, nomes.get(r.matricula), r.unidade, r.area, r.secao].some((v) => String(v || '').toUpperCase().includes(f)));
     const divs = new Map(D.escala.map((r) => [r.matricula, Folha.divPortaria(r)]));
-    const nDiv = [...divs.values()].filter((x) => x.length).length, nPort = D.escala.filter((r) => r.portaria_periodo).length;
-    const vis = esc_.soDiv ? todos.filter((r) => divs.get(r.matricula).length) : todos;
+    const nDiv = [...divs.values()].filter((x) => x.length).length, nPort = D.escala.filter(daPortaria).length;
+    const nPend = D.escala.filter(precisaComp).length, nMan = D.escala.filter(ehManual).length;
+    const vis = todos.filter((r) => (!esc_.soDiv || divs.get(r.matricula).length) && (!esc_.soComp || precisaComp(r)));
     const lista = vis.slice(0, esc_.limite);
     const e = esc_.edit;
     el.innerHTML = `
@@ -339,17 +388,21 @@
       </div>
       ${e ? formEsc(e) : ''}
       ${esc_.semPar ? `<div class="conf-vazio" style="text-align:left"><b>Portaria: ${esc_.semPar.length} nome(s) sem correspondência na escala</b> (não foram gravados). Confira se o nome está escrito diferente ou se a pessoa falta na escala:<br>${esc_.semPar.map((x) => X.esc(x)).join(' · ')}<br><button class="btn sm" data-act="esFechaSem" style="margin-top:8px">Fechar aviso</button></div>` : ''}
+      ${nPend ? `<div class="esc-aviso-comp" role="alert"><b>${nPend} servidor(es) fora da portaria precisam ter a compensação marcada à mão.</b> Enquanto isso, ficam fora do TXT de pagamento. Clique em <b>Editar</b> e marque quais datas são de compensação.</div>` : ''}
       <div class="filters" style="padding-top:4px"><label class="check"><input type="checkbox" id="esSoDiv" ${esc_.soDiv ? 'checked' : ''}> Mostrar só os que divergem da portaria</label>
-        <span class="muted small">${nPort ? `${nPort} com dias da portaria · <b style="color:#b24500">${nDiv} divergem do Painel</b>` : 'Portaria ainda não importada'}</span></div>
+        ${nPend || esc_.soComp ? `<label class="check"><input type="checkbox" id="esSoComp" ${esc_.soComp ? 'checked' : ''}> Só quem precisa marcar a compensação (${nPend})</label>` : ''}
+        <span class="muted small">${nPort ? `${nPort} com dias da portaria${nMan ? ` · ${nMan} marcado(s) à mão` : ''} · <b style="color:#b24500">${nDiv} divergem do Painel</b>` : 'Portaria ainda não importada'}</span></div>
       <p class="conf-status" title="Valor da hora = base salarial ÷ divisor × adicional (1,5x ou 2x)"><span class="dg-leg"><i class="pec">Pecúnia</i><i class="comp">Compensação</i></span> ${D.escala.length} servidor(es) na escala${f ? ` · ${todos.length} no filtro` : ''}${vis.length > lista.length ? ` · mostrando ${lista.length}` : ''}</p>
       <div class="tablewrap"><table class="cf stack">
-        <thead><tr><th>Matrícula</th><th>Servidor(a)</th><th>Unidade</th><th>Escala</th><th class="num">Comp. dez</th><th class="num">Pec. dez</th><th class="num">Comp. jan</th><th class="num">Pec. jan</th><th>Adic.</th><th class="num">Valor da hora</th><th></th></tr></thead>
-        <tbody>${lista.map((r) => `<tr><td data-l="Matrícula">${X.esc(r.matricula)}</td><td class="nome">${X.esc(nomes.get(r.matricula) || '') || '<span class="muted">—</span>'}${divs.get(r.matricula).length ? ` <span class="badge b-warn" title="${X.esc('Diverge da portaria: ' + divs.get(r.matricula).join('; '))}">Diverge da portaria</span>` : ''}</td><td data-l="Unidade">${X.esc(r.unidade || '')}</td><td class="esc-txt" data-l="Escala" title="${X.esc(r.escala_texto || '')}">${celulaDias(r)}</td>
-          <td class="num" data-l="Comp. dez">${r.comp_dez}</td><td class="num" data-l="Pec. dez">${r.pec_dez}</td><td class="num" data-l="Comp. jan">${r.comp_jan}</td><td class="num" data-l="Pec. jan">${r.pec_jan}</td><td data-l="Adicional">${r.adicional === '1.5x' ? '1,5x' : '2x'}</td><td class="num" data-l="Valor da hora">${celulaHora(r)}</td>
-          <td class="es-acoes act"><button class="btn sm" data-esedit="${X.esc(r.matricula)}">Editar</button> <button class="btn sm danger" data-esdel="${X.esc(r.matricula)}" title="Excluir"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>`).join('') || '<tr><td colspan="11" class="vazio">Nenhum servidor na escala. Importe a aba 1 da planilha ou adicione manualmente.</td></tr>'}</tbody>
+        <thead><tr><th>Servidor(a)</th><th>Unidade</th><th>Escala</th><th title="Quantidade de dias de pecúnia e de compensação no Painel (aba 1 da planilha)">Dias no Painel</th><th class="num">Valor da hora</th><th></th></tr></thead>
+        <tbody>${lista.map((r) => `<tr><td class="nome"><span class="es-nome">${X.esc(nomes.get(r.matricula) || '') || '<span class="muted">—</span>'}</span><small class="es-mat">${X.esc(r.matricula)}</small>${divs.get(r.matricula).length || precisaComp(r) ? `<span class="es-badges">${divs.get(r.matricula).length ? `<span class="badge b-warn" title="${X.esc('Diverge da portaria: ' + divs.get(r.matricula).join('; '))}">Diverge da portaria</span>` : ''}${precisaComp(r) ? '<span class="badge b-err" title="Fora da portaria: marque os dias de compensação em Editar">Marcar compensação</span>' : ''}</span>` : ''}</td>
+          <td class="es-uni" data-l="Unidade">${X.esc(r.unidade || '') || '<span class="muted">—</span>'}</td><td class="esc-txt" data-l="Escala" title="${X.esc(r.escala_texto || '')}">${celulaDias(r)}</td>
+          <td class="es-cont" data-l="Dias no Painel">${celulaPainel(r)}</td>
+          <td class="num es-hora" data-l="Valor da hora">${celulaHora(r)}<small class="es-adic">adicional ${r.adicional === '1.5x' ? '1,5x' : '2x'}</small></td>
+          <td class="es-acoes act"><button class="btn sm" data-esedit="${X.esc(r.matricula)}">Editar</button> <button class="btn sm danger icon-only" data-esdel="${X.esc(r.matricula)}" title="Excluir" aria-label="Excluir ${X.esc(r.matricula)}"><svg class="ico"><use href="#i-trash"/></svg></button></td></tr>`).join('') || '<tr><td colspan="6" class="vazio">Nenhum servidor na escala. Importe a aba 1 da planilha ou adicione manualmente.</td></tr>'}</tbody>
       </table></div>
       ${vis.length > lista.length ? `<div class="es-mais"><button class="btn" data-act="esMais">Mostrar mais (${vis.length - lista.length} restantes)</button></div>` : '<div class="es-fim"></div>'}`;
-    if (esc_.edit) dicaBase();
+    if (esc_.edit) { dicaBase(); renderComp(); }
   }
   // Enquanto a matrícula é digitada (ou o adicional muda): mostra se a pessoa está na base, preenche o que já se sabe dela
   // (nome da base; unidade das fichas enviadas) e calcula o valor da hora. O que a pessoa digitar à mão nunca é sobrescrito.
@@ -394,6 +447,7 @@
         ${inp('nome', 'Nome')}${inp('area', 'Área')}${inp('unidade', 'Unidade')}${inp('secao', 'Seção')}
         <p class="esc-base rz-w2" id="esBase" aria-live="polite"></p>
         <label class="rz-f rz-w2">Datas da escala<input type="text" data-es="escala_texto" value="${X.esc(e.escala_texto || '')}" placeholder="21, 22 e 23/12/2026 e 04, 05 e 06/01/2027"></label>
+        <div class="rz-w4 esc-comp" id="esComp"></div>
         ${inp('comp_dez', 'Dias de compensação em dezembro')}${inp('pec_dez', 'Dias de pecúnia em dezembro')}
         ${inp('comp_jan', 'Dias de compensação em janeiro')}${inp('pec_jan', 'Dias de pecúnia em janeiro')}
         ${inp('he_previas', 'Horas extras prévias (desconta do teto de dez)')}
@@ -428,7 +482,14 @@
     const vh = pn(o.valor_hora || ''); o.valor_hora = isNaN(vh) || vh <= 0 ? null : Math.round(vh * 10000) / 10000;
     o.matricula = Folha.normMat(o.matricula);
     const ed = esc_.edit || {};
-    return { portaria_periodo: ed.portaria_periodo ?? null, comp_datas: ed.comp_datas ?? null, ...o };
+    let periodo = ed.portaria_periodo ?? null, compDatas = ed.comp_datas ?? null, compMarcada = null;
+    // Compensação marcada à mão (só para quem não está na portaria): grava as datas da escala e as de compensação
+    if (!daPortaria(ed) && (ed._compMexido || ehManual(ed))) {
+      const datas = datasEscalaTxt(o.escala_texto), comp = datas.filter((dm) => ed._comp && ed._comp.has(dm));
+      periodo = datas.length ? MANUAL + datas.join(',') : null; compDatas = datas.length ? comp.join(',') : null;
+      compMarcada = { datas, comp };
+    }
+    return { portaria_periodo: periodo, comp_datas: compDatas, ...o, _compMarcada: compMarcada };
   }
 
   // ---------------- BASE SALARIAL ----------------
@@ -605,8 +666,15 @@
       if (a === 'esSalvar') {
         const o = lerFormEsc(); if (!o.matricula) return X.toast('Informe a matrícula.', 'err');
         if (X.$('#vEscala [data-es=valor_hora]')?.value.trim() && o.valor_hora == null) return X.toast('Valor da hora inválido. Use um número maior que zero, como 184,33.', 'err');
+        const cm = o._compMarcada; delete o._compMarcada;
+        let cTxt = '';
+        if (cm) {   // confere a marcação com a quantidade de compensação da escala, mês a mês
+          const dif = [[12, 'dezembro', o.comp_dez], [1, 'janeiro', o.comp_jan]].map(([m, nome, q]) => [nome, cm.comp.filter((dm) => +dm.slice(3, 5) === m).length, q]).filter(([, n, q]) => n !== q);
+          if (dif.length && !confirm(`Os dias marcados não batem com os campos "Dias de compensação":\n\n${dif.map(([nome, n, q]) => `${nome}: ${n} dia(s) marcado(s), o campo diz ${q}`).join('\n')}\n\nO cálculo vai usar os dias marcados. Salvar assim mesmo?`)) return;
+          cTxt = ` Compensação marcada à mão: <b>${cm.comp.length ? cm.comp.join(', ') : 'nenhum dia'}</b>.`;
+        }
         const hTxt = o.valor_hora ? ` Valor da hora informado à mão: <b>${Folha.brl(o.valor_hora)}</b> (a base salarial deixa de ser usada para esta pessoa).` : '';
-        if (!await X.liberar('escala_salvar', 'Salvar escala', `Gravar a escala de <b>${X.esc(o.matricula)}</b>.${hTxt}`, o.matricula + (o.valor_hora ? ' · valor da hora R$ ' + String(o.valor_hora).replace('.', ',') : ''))) return;
+        if (!await X.liberar('escala_salvar', 'Salvar escala', `Gravar a escala de <b>${X.esc(o.matricula)}</b>.${cTxt}${hTxt}`, o.matricula + (cm ? ' · compensação: ' + (cm.comp.join(',') || 'nenhuma') : '') + (o.valor_hora ? ' · valor da hora R$ ' + String(o.valor_hora).replace('.', ',') : ''))) return;
         await X.rpc('rf_escala_salvar', { p_token: X.getToken(), p_linha: o });
         D.escala = await X.rpc('rf_escala_listar', { p_token: X.getToken() }); conf.plan = null; esc_.edit = null; X.toast('Escala salva.', 'ok'); return rEscala();
       }
@@ -655,6 +723,13 @@
         const ab = t.closest('[data-cfabrir]'); if (ab) { const m = ab.dataset.cfabrir; conf.aberto.has(m) ? conf.aberto.delete(m) : conf.aberto.add(m); return rConf(); }
         const be = t.closest('[data-bsed]'); if (be) return abrirServidor(be.dataset.bsed);
         const br_ = t.closest('[data-bsrem]'); if (br_) { bs.edit.linhas.splice(+br_.dataset.bsrem, 1); return rBase(); }
+        const et = t.closest('[data-escomptodos]');
+        if (et && esc_.edit) {
+          const m = +et.dataset.escomptodos, s = esc_.edit._comp || (esc_.edit._comp = new Set());
+          datasEscalaTxt(X.$('#vEscala [data-es="escala_texto"]')?.value || '').filter((dm) => +dm.slice(3, 5) === m).forEach((dm) => s.add(dm));
+          esc_.edit._compMexido = true; return renderComp();
+        }
+        const ec = t.closest('[data-escomp]'); if (ec && esc_.edit) { const s = esc_.edit._comp || (esc_.edit._comp = new Set()); s.has(ec.dataset.escomp) ? s.delete(ec.dataset.escomp) : s.add(ec.dataset.escomp); esc_.edit._compMexido = true; return renderComp(); }
         const ed = t.closest('[data-esedit]'); if (ed) { const r = D.escala.find((x) => x.matricula === ed.dataset.esedit); if (r) { esc_.edit = { ...r }; rEscala(); X.$('#vEscala').scrollIntoView({ block: 'start' }); } return; }
         const dl = t.closest('[data-esdel]');
         if (dl) {
@@ -688,6 +763,7 @@
         const t = e.target;
         if (t.id === 'bsQ') { bs.q = t.value; X.$('#bsRes').innerHTML = resultadosBase(); return; }
         if (t.dataset && (t.dataset.es === 'matricula' || t.dataset.es === 'adicional' || t.dataset.es === 'nome' || t.dataset.es === 'valor_hora')) { dicaBase(); return; }
+        if (t.dataset && (t.dataset.es === 'escala_texto' || t.dataset.es === 'comp_dez' || t.dataset.es === 'comp_jan')) { renderComp(); return; }
         if (!bs.edit) return;
         if (t.dataset.bs) bs.edit[t.dataset.bs] = t.value;
         if (t.dataset.bsr != null) {
@@ -703,6 +779,7 @@
         if (t.id === 'cfMes') { conf.mes = t.value; conf.aberto.clear(); return rConf(); }
         if (t.id === 'cfRegra') { conf.regra = t.value; return rConf(); }
         if (t.id === 'esSoDiv') { esc_.soDiv = t.checked; return rEscala(); }
+        if (t.id === 'esSoComp') { esc_.soComp = t.checked; esc_.limite = 100; return rEscala(); }
         if (t.id === 'cfSo') { conf.soAvisos = t.checked; return rConf(); }
         if (t.dataset.pz) return lerCampoParam(t);
         if (t.id === 'bsArq') { const f = t.files[0]; t.value = ''; return f && importarBase(f); }
