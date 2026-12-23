@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <meta name="theme-color" content="#0e2a5e">
+<meta name="app-versao" content="v42">
 <meta name="description" content="Importa as fichas de frequência do recesso forense (PDF) e gera o TXT.">
 <link rel="icon" href="icons/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -16,7 +17,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Folhas">
-<link rel="stylesheet" href="css/style.css?v=41">
+<link rel="stylesheet" href="css/style.css?v=42">
 </head>
 <body>
 
@@ -218,14 +219,41 @@
 <!-- worker como script comum: o pdf.js o usa na própria página (funciona também abrindo o arquivo direto do disco) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script>if(!window.supabase||!window.pdfjsLib)document.addEventListener("DOMContentLoaded",()=>alert("Não foi possível carregar as bibliotecas externas (Supabase/pdf.js). Verifique a internet ou bloqueio de CDN."));</script>
-<script src="js/config.js?v=41"></script>
-<script src="js/parser.js?v=41"></script>
-<script src="js/txt.js?v=41"></script>
+<script src="js/config.js?v=42"></script>
+<script src="js/parser.js?v=42"></script>
+<script src="js/txt.js?v=42"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="js/folha.js?v=41"></script>
-<script src="js/planilha.js?v=41"></script>
-<script src="js/recesso.js?v=41"></script>
-<script src="js/app.js?v=41"></script>
+<script src="js/folha.js?v=42"></script>
+<script src="js/planilha.js?v=42"></script>
+<script src="js/recesso.js?v=42"></script>
+<script src="js/app.js?v=42"></script>
 <script>if("serviceWorker"in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
+<div id="faixaVersao" class="faixa-versao" role="status" hidden><span class="fv-longo">Sua versão não está atualizada.</span><span class="fv-curto">Versão desatualizada.</span> <button type="button" id="btnAtualizarVersao">Clique aqui para atualizar</button></div>
+<script>
+// Aviso de versão nova: compara a versão desta página com a publicada (sw.js). Só lê um arquivo do site, não mexe no banco.
+(() => {
+  const MINHA = document.querySelector('meta[name="app-versao"]')?.content, faixa = document.getElementById('faixaVersao');
+  if (!MINHA || location.protocol === 'file:') return;
+  let checando = false;
+  const checar = async () => {
+    if (checando || !faixa.hidden || document.hidden) return; checando = true;
+    try {
+      const t = await (await fetch('sw.js?_=' + Date.now(), { cache: 'no-store' })).text();
+      const pub = (t.match(/VERSAO\s*=\s*'(v\d+)'/) || [])[1];
+      if (pub && +pub.slice(1) > +MINHA.slice(1)) { faixa.hidden = false; document.body.classList.add('com-faixa'); }
+    } catch (e) { /* sem internet: tenta depois */ } finally { checando = false; }
+  };
+  document.getElementById('btnAtualizarVersao').addEventListener('click', async () => {
+    // Com uma janela, o lançamento manual ou um formulário da escala abertos, avisa antes de recarregar (perderia o que não foi salvo).
+    const visivel = (s) => [...document.querySelectorAll(s)].some((el) => el.offsetParent !== null);
+    if ((visivel('.overlay:not(.hidden)') || visivel('#manual') || visivel('#vEscala form')) && !confirm('Atualizar agora recarrega a página, e o que ainda não foi salvo nesta tela se perde. Atualizar mesmo assim?')) return;
+    try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch (e) { }
+    location.reload();
+  });
+  addEventListener('load', () => setTimeout(checar, 3000));
+  document.addEventListener('visibilitychange', checar);
+  setInterval(checar, 5 * 60 * 1000);
+})();
+</script>
 </body>
 </html>
