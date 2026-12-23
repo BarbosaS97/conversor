@@ -8,7 +8,7 @@
 
   // dados do banco (cache da sessão)
   const D = { param: null, escala: null, totais: null, baseSt: null, carregando: false, erro: '' };
-  const conf = { sim: 12, mes: '', regra: 'ultimos', res: [], aberto: new Set(), soAvisos: false, quem: 'com', diasOk: false, ocupado: false, status: '', erroDias: '', plan: null };
+  const conf = { q: '', sim: 12, mes: '', regra: 'ultimos', res: [], aberto: new Set(), soAvisos: false, quem: 'com', diasOk: false, ocupado: false, status: '', erroDias: '', plan: null };
   const esc_ = { filtro: '', edit: null, limite: 100, soDiv: false, soComp: false, semPar: null };
   const pz = { rascunho: null, sujo: false };
   const bs = { status: '', ocupado: false, q: '', edit: null };
@@ -39,7 +39,7 @@
 
   function limpar() {   // sessão encerrada: nada fica na memória
     if (!X) return;
-    D.param = D.escala = D.totais = D.baseSt = null; D.erro = ''; conf.plan = null; conf.res = []; conf.aberto.clear(); conf.diasOk = false;
+    D.param = D.escala = D.totais = D.baseSt = null; D.erro = ''; conf.plan = null; conf.res = []; conf.q = ''; conf.aberto.clear(); conf.diasOk = false;
     pz.rascunho = null; pz.sujo = false; esc_.edit = null; bs.edit = null; bs.q = '';
     Object.values(VISTAS).forEach((id) => { const e = X.$('#' + id); if (e && id !== 'vFichas') e.innerHTML = ''; });
     mostrar('fichas');
@@ -60,7 +60,7 @@
   function render() {
     if (vista === 'conf') rConf(); else if (vista === 'escala') rEscala(); else if (vista === 'base') rBase(); else if (vista === 'param') rParam();
   }
-  const irPara = (v) => mostrar(v);
+  const irPara = (v) => (v === 'recarregar' ? X.$('#btnAtualizar')?.click() : mostrar(v));
 
   function avisoErro() {
     return D.erro ? `<div class="conf-vazio"><b>Não consegui ler do banco.</b><br>${X.esc(D.erro)}<br><small>O arquivo <b>sql/folha.sql</b> já foi executado no Supabase?</small><br><button class="btn sm" data-act="recarregar" style="margin-top:10px">Tentar de novo</button></div>` : '';
@@ -86,21 +86,23 @@
     return [...s].sort().reverse();
   }
   async function carregarDias() {
-    const falta = X.getHist().filter((f) => !X.diasCache.has(f.id)); let feitos = 0; conf.ocupado = true; conf.erroDias = '';
+    const falta = X.getHist().filter((f) => !X.diasCache.has(f.id)); let feitos = 0; conf.ocupado = true; conf.erroDias = ''; conf.prog = [0, falta.length];
     rConf();
     const fila = [...falta];
     await Promise.all(Array.from({ length: 6 }, async () => {
       while (fila.length) {
         const f = fila.shift();
         try { X.diasCache.set(f.id, await X.rpc('rf_dias', { p_token: X.getToken(), p_folha: f.id })); } catch (e) { conf.erroDias = e.message; fila.length = 0; }
-        conf.status = `Lendo os dias das fichas: ${++feitos} de ${falta.length}...`;
-        const el = X.$('#cfStatus'); if (el) el.textContent = conf.status;
+        conf.status = `Lendo os dias das fichas: ${++feitos} de ${falta.length}...`; conf.prog = [feitos, falta.length];
+        const el = X.$('#cfFichasProg'); if (el) el.textContent = progressoDias();
       }
     }));
     conf.ocupado = false; conf.diasOk = !conf.erroDias; conf.status = '';
     const ms = meses(); if (conf.mes !== TODOS && !ms.includes(conf.mes)) conf.mes = ms[0] || '';
   }
   function aoAtualizar() { if (!X) return; conf.diasOk = false; if (vista === 'conf') abrir('conf'); }
+  // fichas salvas começaram (ou falharam) a carregar: o cartão da Conferência mostra o estado na hora
+  function aoCarregando() { if (X && vista === 'conf' && D.param) render(); }
 
   // ---------------- CONFERÊNCIA ----------------
   const TODOS = 'todos';
@@ -114,8 +116,20 @@
       { ok: !!(p && p.rubricas && p.rubricas.length), t: 'Parâmetros', d: p && p.rubricas ? `${p.rubricas.length} rubricas, divisor ${p.divisor}h, teto ${p.limiteH}h/mês` : 'não carregados', ir: 'param' },
       { ok: !!(D.escala && D.escala.length), t: 'Escala do recesso', d: D.escala ? `${D.escala.length} servidor(es) na escala` : '—', ir: 'escala' },
       { ok: !!(D.baseSt && D.baseSt.servidores), t: 'Base salarial', d: D.baseSt && D.baseSt.servidores ? `${D.baseSt.servidores} servidor(es) na base` : 'ainda não importada', ir: 'base' },
-      { ok: meses().length > 0, t: 'Fichas salvas', d: meses().length ? `${meses().length} mês(es) com fichas` : 'nenhuma ficha salva (aba Importar)', ir: 'fichas' },
+      fichasPronto(),
     ];
+  }
+  const progressoDias = () => (conf.prog && conf.prog[1] ? `lendo os dias das fichas: ${conf.prog[0]} de ${conf.prog[1]}…` : 'lendo os dias das fichas…');
+  function fichasPronto() {
+    const st = X.histEstado ? X.histEstado() : 'ok', t = 'Fichas salvas';
+    if (st === 'carregando' || st === 'nao') return { ok: false, carregando: true, t, d: 'carregando as fichas do banco…' };
+    if (st === 'erro') return { ok: false, t, d: 'não foi possível carregar as fichas (tente Atualizar)', ir: 'recarregar' };
+    // os meses saem dos dias de cada ficha, lidos um a um depois da lista: enquanto isso, ainda está carregando
+    const nf = X.getHist().length;
+    if (nf && conf.erroDias) return { ok: false, t, d: 'erro ao ler os dias das fichas: ' + conf.erroDias, ir: 'recarregar' };
+    if (nf && (conf.ocupado || !conf.diasOk)) return { ok: false, carregando: true, t, d: progressoDias() };
+    const n = meses().length;
+    return { ok: n > 0, t, d: n ? `${X.getHist().length} ficha(s) em ${n} mês(es)` : 'nenhuma ficha salva (aba Importar)', ir: 'fichas' };
   }
   function montar() {
     if (conf.plan) return conf.plan;
@@ -145,12 +159,18 @@
     const nAv = R.filter((r) => r.avisos.length).length, nEr = R.filter((r) => r.erros.length).length, nSem = R.filter((r) => r.semFicha).length;
     const tot = (k) => ok.reduce((a, r) => a + (r[k] || 0), 0);
     const nCom = R.filter((r) => !r.semFicha).length;
-    const linhas = R.filter((r) => (conf.quem === 'todos' || (conf.quem === 'sem') === !!r.semFicha) && (!conf.soAvisos || r.avisos.length || r.erros.length));
+    // pesquisa (só na tela: não muda o TXT nem as planilhas exportadas)
+    const q = semAcento(conf.q), qd = q.replace(/\D/g, '');
+    const bate = (r) => !q || semAcento(r.nome).includes(q) || semAcento(r.mat).includes(q.replace(/\s/g, '')) || (qd.length >= 3 && String(r.mat || '').replace(/\D/g, '').includes(qd));
+    const doFiltro = R.filter((r) => (conf.quem === 'todos' || (conf.quem === 'sem') === !!r.semFicha) && (!conf.soAvisos || r.avisos.length || r.erros.length));
+    const linhas = doFiltro.filter(bate);
+    const nOutros = q && !linhas.length ? R.filter(bate).length : 0;
+    const vazio = q ? `Ninguém encontrado para <b>${X.esc(conf.q.trim())}</b>${nOutros ? ` neste filtro. Há ${nOutros} em <b>Todos</b>${conf.soAvisos ? ' (desmarque “Só com aviso ou erro”)' : ''}.` : '.'}` : 'Nada para mostrar.';
     el.innerHTML = `
-      <ol class="conf-req">${pr.map((x) => `<li class="${x.ok ? 'ok' : 'falta'}"><span class="mk">${x.ok ? '✓' : '!'}</span><div><b>${x.t}</b><small>${X.esc(x.d)}</small></div>${x.ok ? '' : `<button class="btn sm" data-ir="${x.ir}">${x.ir === 'fichas' ? 'Ir para Importar' : 'Preencher'}</button>`}</li>`).join('')}</ol>
+      <ol class="conf-req">${pr.map((x) => `<li class="${x.carregando ? 'carregando' : x.ok ? 'ok' : 'falta'}" ${x.carregando ? 'aria-busy="true"' : ''}><span class="mk">${x.carregando ? '' : x.ok ? '✓' : '!'}</span><div><b>${x.t}</b><small ${x.carregando && x.t === 'Fichas salvas' ? 'id="cfFichasProg"' : ''}>${X.esc(x.d)}</small></div>${x.ok || x.carregando ? '' : `<button class="btn sm" data-ir="${x.ir}">${x.ir === 'fichas' ? 'Ir para Importar' : x.ir === 'recarregar' ? 'Tentar de novo' : 'Preencher'}</button>`}</li>`).join('')}</ol>
       <div class="filters">
         <div class="field"><span>Mês de referência</span>
-          <div class="sel"><svg class="ico"><use href="#i-cal"/></svg><select id="cfMes">${ms.length > 1 ? `<option value="todos" ${conf.mes === TODOS ? 'selected' : ''}>Todos os meses</option>` : ''}${ms.map((m) => `<option value="${m}" ${m === conf.mes ? 'selected' : ''}>${X.nomeMes(m)}${ehRecesso(m) ? ' — layout ' + (+m.slice(5) === 12 ? 'dezembro' : 'janeiro') : ' — só para teste'}</option>`).join('') || '<option>Sem fichas salvas</option>'}</select></div></div>
+          <div class="sel"><svg class="ico"><use href="#i-cal"/></svg><select id="cfMes">${ms.length > 1 ? `<option value="todos" ${conf.mes === TODOS ? 'selected' : ''}>Todos os meses</option>` : ''}${ms.map((m) => `<option value="${m}" ${m === conf.mes ? 'selected' : ''}>${X.nomeMes(m)}${ehRecesso(m) ? ' — layout ' + (+m.slice(5) === 12 ? 'dezembro' : 'janeiro') : ' — só para teste'}</option>`).join('') || (pr.some((x) => x.carregando) ? '<option>Carregando…</option>' : '<option>Sem fichas salvas</option>')}</select></div></div>
         ${R.some((r) => r.semPortaria) ? `<div class="field"><span>Compensação (quem não tem portaria)</span>
           <div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfRegra">
             <option value="ultimos" ${conf.regra === 'ultimos' ? 'selected' : ''}>Os últimos dias (provisório)</option>
@@ -165,8 +185,8 @@
       </div>
       ${temTeste ? '<div class="conf-teste"><b>MODO TESTE.</b> Estas fichas não são de dezembro/janeiro: o sistema trata os dias delas como se fossem do mês escolhido em “Simular como”, só para ver o cálculo funcionando. O TXT gerado assim <u>não vale</u> para o Oracle.</div>' : ''}
       ${avisoFora(R)}
-      <p class="conf-status" id="cfStatus">${X.esc(conf.ocupado ? conf.status : conf.erroDias ? 'Erro ao ler as fichas: ' + conf.erroDias : '')}</p>
-      ${!tudo ? '<div class="conf-vazio">Complete os itens marcados com <b>!</b> acima para o sistema calcular.</div>' : `
+      <p class="conf-status" id="cfStatus"></p>
+      ${!tudo ? (pr.some((x) => x.carregando) ? '<div class="conf-vazio carregando-fichas">Carregando as fichas salvas… a conferência aparece assim que terminar.</div>' : '<div class="conf-vazio">Complete os itens marcados com <b>!</b> acima para o sistema calcular.</div>') : `
       <div class="conf-cards">
         <div class="stat"><b>${ok.length}</b><span>${cm ? 'lançamento(s) no TXT' : 'servidor(es) no TXT'}</span></div>
         <div class="stat"><b>${hm(tot('horasPec'))}</b><span>horas em pecúnia</span></div>
@@ -181,12 +201,14 @@
           <button data-quem="sem" class="${conf.quem === 'sem' ? 'on' : ''}">Ainda sem ficha <b>${nSem}</b></button>
           <button data-quem="todos" class="${conf.quem === 'todos' ? 'on' : ''}">Todos <b>${R.length}</b></button>
         </div>
+        <div class="busca-caixa cf-busca"><svg class="ico"><use href="#i-busca"/></svg><input type="search" id="cfBusca" value="${X.esc(conf.q)}" placeholder="Pesquisar matrícula ou nome" autocomplete="off" spellcheck="false"></div>
         <div class="spacer"></div>
         <label class="check"><input type="checkbox" id="cfSo" ${conf.soAvisos ? 'checked' : ''}> Só com aviso ou erro</label>
       </div>
+      ${q && linhas.length ? `<p class="cf-busca-info">${linhas.length} de ${doFiltro.length} servidor(es) para “${X.esc(conf.q.trim())}”. A pesquisa só filtra a tela: não muda o TXT nem as planilhas.</p>` : ''}
       <div class="tablewrap"><table class="cf stack">
         <thead><tr><th></th><th>Servidor(a)</th>${cm ? '<th>Mês</th>' : ''}<th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num" title="Horas em pecúnia que passaram do teto mensal e não são pagas">Acima do teto</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
-        <tbody>${linhas.map((r) => linhaConf(r, cm)).join('') || '<tr><td colspan="12" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
+        <tbody>${linhas.map((r) => linhaConf(r, cm)).join('') || `<tr><td colspan="12" class="vazio">${vazio}</td></tr>`}</tbody>
       </table></div>`}`;
   }
 
@@ -270,8 +292,10 @@
   const comFora = (lista) => lista.filter((r) => r.fora && r.fora.length);
   function avisoFora(R) {
     const f = comFora(R); if (!f.length) return '';
-    return `<div class="conf-fora" role="alert"><b>⚠ ${f.length} servidor(es) com dia FORA DA ESCALA. Esses dias não serão pagos.</b>
-      <ul>${f.map((r) => `<li>${X.esc(r.mat)} ${X.esc(r.nome)}: ${r.fora.join(', ')}</li>`).join('')}</ul>Confira a escala ou a ficha antes de gerar o TXT.</div>`;
+    return `<div class="conf-fora" role="alert"><span class="cfo-ico" aria-hidden="true">!</span>
+      <div class="cfo-corpo"><b class="cfo-tit">${f.length} servidor(es) com dia fora da escala</b>
+      <p class="cfo-sub">Esses dias <b>não serão pagos</b>. Confira a escala ou a ficha antes de gerar o TXT.</p>
+      <ul>${f.map((r) => `<li><span class="cfo-nome">${X.esc(r.nome)}<small>${X.esc(r.mat)}</small></span><span class="cfo-dias">${r.fora.map((d) => `<i>${X.esc(d)}</i>`).join('')}</span></li>`).join('')}</ul></div></div>`;
   }
   const textoFora = (f) => `ATENÇÃO: dia(s) FORA DA ESCALA não serão pagos:\n\n${f.slice(0, 12).map((r) => `${r.mat} ${r.nome}: ${r.fora.join(', ')}`).join('\n')}${f.length > 12 ? `\n... e mais ${f.length - 12}` : ''}\n\nGerar o TXT assim mesmo?`;
 
@@ -772,7 +796,8 @@
           X.$('#bsTotal').innerHTML = resumoEdit();
         }
       });
-      el.addEventListener('input', (e) => { if (e.target.id === 'esFiltro') { esc_.filtro = e.target.value; esc_.limite = 100; const p = e.target.selectionStart; rEscala(); const n = X.$('#esFiltro'); n.focus(); n.setSelectionRange(p, p); } });
+      el.addEventListener('keydown', (e) => { if (e.target.id === 'cfBusca' && e.key === 'Escape' && e.target.value) { e.target.value = ''; conf.q = ''; rConf(); X.$('#cfBusca')?.focus(); } });
+      el.addEventListener('input', (e) => { if (e.target.id === 'cfBusca') { conf.q = e.target.value; const p = e.target.selectionStart; rConf(); const n = X.$('#cfBusca'); if (n) { n.focus(); n.setSelectionRange(p, p); } return; } if (e.target.id === 'esFiltro') { esc_.filtro = e.target.value; esc_.limite = 100; const p = e.target.selectionStart; rEscala(); const n = X.$('#esFiltro'); n.focus(); n.setSelectionRange(p, p); } });
       el.addEventListener('change', async (e) => {
         const t = e.target;
         if (t.id === 'cfSim') { conf.sim = +t.value; return rConf(); }
@@ -866,5 +891,5 @@
     ...(D.totais || []).map((t) => ({ matricula: t.matricula, nome: t.nome || '', unidade: '' })),
   ];
 
-  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar, exportarPagamento, textoFora, carregarDados, conhecidos };
+  root.Recesso = { init(ctx) { X = ctx; ligar(); }, limpar, aoAtualizar, aoCarregando, exportarPagamento, textoFora, carregarDados, conhecidos };
 })(window);

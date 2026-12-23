@@ -13,6 +13,7 @@
   const sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
   let items = [];       // folhas lidas, ainda não (ou já) salvas
   let hist = [];        // histórico carregado do banco
+  let histEstado = 'nao';   // fichas salvas: 'nao' (ainda não pedidas), 'carregando', 'ok' ou 'erro'
   let seq = 0;
   const histSel = new Set();
 
@@ -549,9 +550,10 @@
   async function carregarHistorico() {
     if (!token) return mostrarGate();
     let data;
+    histEstado = 'carregando'; Recesso.aoCarregando();
     try { data = await rpc('rf_listar', { p_token: token }); }
-    catch (err) { if (token) toast('Erro ao carregar do banco: ' + err.message); return; }
-    hist = data;
+    catch (err) { histEstado = 'erro'; Recesso.aoCarregando(); if (token) toast('Erro ao carregar do banco: ' + err.message); return; }
+    hist = data; histEstado = 'ok';
     const meses = [...new Set(hist.map((f) => f.periodo_inicio.slice(0, 7)))].sort().reverse();
     preencherSelect($('#fMes'), 'Todos os meses', meses.map((m) => [m, nomeMes(m)]));
     const srvs = new Map(hist.map((f) => [f.rf_servidores.id, f.rf_servidores.nome]));
@@ -567,8 +569,10 @@
 
   function filtrado(ignorarAba) {
     const mes = $('#fMes').value, sv = $('#fServidor').value, un = $('#fUnidade').value, env = $('#fEnvio').value;
+    const q = semAc($('#fBusca').value), qd = q.replace(/\D/g, '');
+    const bate = (s) => !q || semAc(s.nome).includes(q) || semAc(s.unidade).includes(q) || semAc(s.matricula).includes(q.replace(/\s/g, '')) || (qd.length >= 3 && String(s.matricula || '').replace(/\D/g, '').includes(qd));
     return hist.filter((f) => (!mes || f.periodo_inicio.startsWith(mes)) && (!sv || f.rf_servidores.id === sv)
-      && (!un || f.rf_servidores.unidade === un) && (!env || diaEnvio(f) === env)
+      && (!un || f.rf_servidores.unidade === un) && (!env || diaEnvio(f) === env) && bate(f.rf_servidores)
       && (ignorarAba || aba === 'todas' || (aba === 'novas') === !f.exportada_em));
   }
 
@@ -604,7 +608,7 @@
       <td class="ctr small" data-l="Enviado em">${br(diaEnvio({ criado_em: s.envio }))}</td>
       <td class="ctr act"><div class="acoes"><button class="btn sm view" data-view="${s.id}"><svg class="ico"><use href="#i-eye"/></svg><span>Exibir servidor</span></button>
         <button class="btn sm danger icon-only" data-excl="${s.id}" title="Excluir ${s.folhas.length} ficha(s) deste servidor${aba === 'todas' && !$('#fMes').value && !$('#fEnvio').value ? '' : ' (conforme o filtro atual)'}"><svg class="ico"><use href="#i-trash"/></svg></button></div></td></tr>`).join('')
-      || `<tr><td colspan="8" class="vazio">${aba === 'novas' ? 'Nenhuma ficha nova. Tudo já foi exportado.' : 'Nenhuma ficha para este filtro.'}</td></tr>`;
+      || `<tr><td colspan="8" class="vazio">${$('#fBusca').value.trim() ? 'Nenhuma ficha ' + (aba === 'novas' ? 'nova ' : aba === 'exportadas' ? 'exportada ' : '') + 'encontrada para <b>' + esc($('#fBusca').value.trim()) + '</b>.' + (aba !== 'todas' && filtrado(true).length ? ` Há ${filtrado(true).length} na aba <b>Todas</b>.` : '') : aba === 'novas' ? 'Nenhuma ficha nova. Tudo já foi exportado.' : 'Nenhuma ficha para este filtro.'}</td></tr>`;
 
     const cn = filtrado(true);
     const nNovas = cn.filter((f) => !f.exportada_em).length;
@@ -626,6 +630,8 @@
 
   document.querySelectorAll('#abas button').forEach((b) => b.addEventListener('click', () => { aba = b.dataset.aba; histSel.clear(); pagina = 1; renderServidores(); }));
   ['#fMes', '#fServidor', '#fUnidade', '#fEnvio'].forEach((q) => $(q).addEventListener('change', () => { pagina = 1; renderServidores(); }));
+  $('#fBusca').addEventListener('input', () => { pagina = 1; renderServidores(); });
+  $('#fBusca').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; pagina = 1; renderServidores(); } });
   $('#btnAtualizar').addEventListener('click', () => { carregarHistorico(); toast('Dados atualizados.'); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F5' && !$('#srvConteudo').classList.contains('hidden') && !$('#tab-servidores').classList.contains('hidden')) { e.preventDefault(); $('#btnAtualizar').click(); }
@@ -860,7 +866,8 @@
   function semSessao(msg, tipo) {
     token = null; clearTimeout(idleT);
     ['rf_token', 'rf_nome', 'rf_mat', 'rf_srv'].forEach((k) => sessionStorage.removeItem(k));
-    hist = []; histSel.clear(); items = []; renderImport(); diasCache.clear(); gate.etapa = 'matricula'; Recesso.limpar();
+    $('#fBusca').value = '';
+    hist = []; histEstado = 'nao'; histSel.clear(); items = []; renderImport(); diasCache.clear(); gate.etapa = 'matricula'; Recesso.limpar();
     fecharManual(); man.pronto = false;
     gate.aviso = msg ? { msg, tipo: tipo || 'info' } : null;
     mostrarGate();
@@ -873,7 +880,7 @@
     const aba = document.querySelector('.tab[data-tab=servidores]');
     aba.classList.toggle('travada', !srv); aba.title = srv ? '' : 'Acesso restrito: peça ao administrador';
     aba.querySelector('use').setAttribute('href', srv ? '#i-clock' : '#i-lock');
-    $('#substituir').closest('label').classList.toggle('hidden', !srv); if (!srv) { $('#substituir').checked = false; Recesso.limpar(); hist = []; }
+    $('#substituir').closest('label').classList.toggle('hidden', !srv); if (!srv) { $('#substituir').checked = false; Recesso.limpar(); hist = []; histEstado = 'nao'; }
     const nome = String(sessionStorage.getItem('rf_nome') || '').trim().split(/\s+/);
     $('#quemIni').textContent = ((nome[0] || '?')[0] + (nome.length > 1 ? nome[nome.length - 1][0] : '')).toUpperCase();
     $('#quemNome').textContent = primeiroNome(nome[0]); $('#quemMat').textContent = sessionStorage.getItem('rf_mat') || '';
@@ -1134,7 +1141,7 @@
   });
 
   // ---------- Recesso (Conferência, Escala, Base salarial, Parâmetros) ----------
-  Recesso.init({ $, rpc, liberar, toast, esc, br, nomeMes, Txt, diasCache, getToken: () => token, getHist: () => hist });
+  Recesso.init({ $, rpc, liberar, toast, esc, br, nomeMes, Txt, diasCache, getToken: () => token, getHist: () => hist, histEstado: () => histEstado });
 
   // ---------- inicialização ----------
   if (token) abrirApp(); else mostrarGate();

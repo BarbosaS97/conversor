@@ -96,12 +96,14 @@
       const nComp = !p ? 0 : port ? [...p.compDatas].filter((d) => mesDe(d) === mesNum).length : p.comp[mesNum] || 0;
       const nPecPrev = !p ? 0 : port ? p.periodoPort.filter((d) => mesDe(d) === mesNum && !p.compDatas.has(d)).length : p.pec[mesNum] || 0;
       r.nComp = nComp; r.previstos = nComp + nPecPrev;
-      // Recesso em andamento: as comparações de quantidade de dias só consideram os dias da escala até hoje (inclusive).
+      // Recesso em andamento: as comparações de quantidade de dias só consideram os dias da escala que já passaram.
+      // O dia de hoje só conta se a ficha já trouxer esse dia (ninguém manda a ficha de um dia que ainda está trabalhando).
       // Dias da escala ainda por vir não geram aviso. Não muda o cálculo dos valores. No modo teste as datas não valem.
       const isoDe = (dm) => `${ano}-${dm.slice(3, 5)}-${dm.slice(0, 2)}`;
-      const futuros = !p || op.simulado ? [] : [...p.escala].filter((dm) => mesDe(dm) === mesNum && isoDe(dm) > hoje);
+      const temHoje = dias.some((d) => d.dia === hoje);
+      const futuros = !p || op.simulado ? [] : [...p.escala].filter((dm) => mesDe(dm) === mesNum && (isoDe(dm) > hoje || (isoDe(dm) === hoje && !temHoje)));
       const prevHoje = Math.max(0, r.previstos - futuros.length);
-      const compHoje = !p ? 0 : port ? [...p.compDatas].filter((dm) => mesDe(dm) === mesNum && isoDe(dm) <= hoje).length : futuros.length ? null : nComp;   // null: ainda não dá para saber
+      const compHoje = !p ? 0 : port ? [...p.compDatas].filter((dm) => mesDe(dm) === mesNum && !futuros.includes(dm) && isoDe(dm) <= hoje).length : futuros.length ? null : nComp;   // null: ainda não dá para saber
       r.previstosAteHoje = prevHoje; r.diasFuturos = futuros.length;
       if (p && !f && !r.previstos) continue;            // do Painel, sem dias neste mês: não interessa aqui
       res.push(r);
