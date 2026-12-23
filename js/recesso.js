@@ -158,10 +158,10 @@
             <option value="menores" ${conf.regra === 'menores' ? 'selected' : ''}>Os dias de menor duração</option></select></div></div>` : ''}
         ${temTeste ? `<div class="field"><span>Simular como</span><div class="sel"><svg class="ico"><use href="#i-clock"/></svg><select id="cfSim"><option value="12" ${conf.sim === 12 ? 'selected' : ''}>Dezembro (layout de dez)</option><option value="1" ${conf.sim === 1 ? 'selected' : ''}>Janeiro (layout de jan)</option></select></div></div>` : ''}
         <div class="spacer"></div>
-        <button class="btn" id="cfCsv" ${R.length ? '' : 'disabled'}>Conferência (CSV)</button>
+        <div class="cf-acoes"><button class="btn" id="cfCsv" ${R.length ? '' : 'disabled'}>Conferência (CSV)</button>
         <button class="btn" id="cfXls" ${R.length ? '' : 'disabled'} title="Planilha com dezembro e janeiro juntos: uma aba de conferência e uma de dias para cada mês">Conferência (Excel)</button>
         <button class="btn" id="cfComp" ${R.length ? '' : 'disabled'} title="Nome, total de horas e os dias realizados em compensação, de todo o recesso">Relatório de compensação (Excel)</button>
-        <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>${cm ? 'Gerar TXTs (um por mês)' : 'Gerar TXT' + (conf.mes ? ' — ' + X.nomeMes(conf.mes) : '')}</button>
+        <button class="btn primary" id="cfTxt" ${ok.length ? '' : 'disabled'}><svg class="ico"><use href="#i-download"/></svg>${cm ? 'Gerar TXTs (um por mês)' : 'Gerar TXT' + (conf.mes ? ' — ' + X.nomeMes(conf.mes) : '')}</button></div>
       </div>
       ${temTeste ? '<div class="conf-teste"><b>MODO TESTE.</b> Estas fichas não são de dezembro/janeiro: o sistema trata os dias delas como se fossem do mês escolhido em “Simular como”, só para ver o cálculo funcionando. O TXT gerado assim <u>não vale</u> para o Oracle.</div>' : ''}
       ${avisoFora(R)}
@@ -185,7 +185,7 @@
         <label class="check"><input type="checkbox" id="cfSo" ${conf.soAvisos ? 'checked' : ''}> Só com aviso ou erro</label>
       </div>
       <div class="tablewrap"><table class="cf stack">
-        <thead><tr><th></th><th>Matrícula</th><th>Servidor(a)</th>${cm ? '<th>Mês</th>' : ''}<th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num" title="Horas em pecúnia que passaram do teto mensal e não são pagas">Acima do teto</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
+        <thead><tr><th></th><th>Servidor(a)</th>${cm ? '<th>Mês</th>' : ''}<th class="num">Dias</th><th class="num">Comp.</th><th class="num">Horas pec.</th><th class="num" title="Horas em pecúnia que passaram do teto mensal e não são pagas">Acima do teto</th><th class="num">Valor/hora</th><th class="num">Bruto</th><th class="num">IR</th><th>Situação</th></tr></thead>
         <tbody>${linhas.map((r) => linhaConf(r, cm)).join('') || '<tr><td colspan="12" class="vazio">Nada para mostrar.</td></tr>'}</tbody>
       </table></div>`}`;
   }
@@ -288,7 +288,7 @@
       </div></td></tr>` : '';
     return `<tr class="${r.erros.length || (r.fora && r.fora.length) ? 'cf-erro' : ''}">
       <td class="chk"><button class="f-toggle sm ${ab ? 'on' : ''}" data-cfabrir="${X.esc(chave)}" title="Ver dias"><svg class="ico"><use href="#i-chev-r"/></svg></button></td>
-      <td data-l="Matrícula">${X.esc(r.mat)}</td><td class="nome">${X.esc(r.nome) || '<span class="muted">—</span>'}</td>${cm ? `<td data-l="Mês">${X.nomeMes(r.mesRef)}</td>` : ''}
+      <td class="nome"><span class="cf-nome">${X.esc(r.nome) || '<span class="muted">—</span>'}</span><span class="cf-mat">${X.esc(r.mat)}</span></td>${cm ? `<td data-l="Mês">${X.nomeMes(r.mesRef)}</td>` : ''}
       <td class="num" data-l="Dias">${r.dias.length || '—'}</td><td class="num" data-l="Compensação">${r.dias.length ? r.dias.filter((d) => d.mod === 'comp').length : '—'}</td>
       <td class="num" data-l="Horas em pecúnia">${r.horasPec != null ? hm(r.horasPec) : '—'}</td><td class="num ${r.acimaTeto > 0 ? 'acima' : ''}" data-l="Acima do teto">${r.acimaTeto > 0 ? '+' + hm(r.acimaTeto) : '—'}</td><td class="num" data-l="Valor/hora">${r.vh != null ? cfmt(r.vh) : '—'}</td>
       <td class="num" data-l="Bruto"><b>${r.valor != null && r.base != null ? cfmt(r.valor) : '—'}</b></td><td class="num" data-l="IR">${r.valor != null && r.base != null ? cfmt(r.ir) : '—'}</td><td data-l="Situação">${sit}</td></tr>${det}`;
@@ -448,13 +448,13 @@
         <p class="esc-base rz-w2" id="esBase" aria-live="polite"></p>
         <label class="rz-f rz-w2">Datas da escala<input type="text" data-es="escala_texto" value="${X.esc(e.escala_texto || '')}" placeholder="21, 22 e 23/12/2026 e 04, 05 e 06/01/2027"></label>
         <div class="rz-w4 esc-comp" id="esComp"></div>
-        ${inp('comp_dez', 'Dias de compensação em dezembro')}${inp('pec_dez', 'Dias de pecúnia em dezembro')}
-        ${inp('comp_jan', 'Dias de compensação em janeiro')}${inp('pec_jan', 'Dias de pecúnia em janeiro')}
-        ${inp('he_previas', 'Horas extras prévias (desconta do teto de dez)')}
+        ${inp('comp_dez', 'Dias de compensação em dezembro', 'rz-num')}${inp('pec_dez', 'Dias de pecúnia em dezembro', 'rz-num')}
+        ${inp('comp_jan', 'Dias de compensação em janeiro', 'rz-num')}${inp('pec_jan', 'Dias de pecúnia em janeiro', 'rz-num')}
+        <label class="rz-f">Horas extras prévias<input type="text" data-es="he_previas" value="${X.esc(e.he_previas ?? '')}"><small class="muted">Desconta do teto de dezembro.</small></label>
         <label class="rz-f">Valor da hora (R$)<input type="text" inputmode="decimal" data-es="valor_hora" value="${X.esc(e.valor_hora ? pnum(e.valor_hora) : '')}" placeholder="${X.esc(hc ? pnum(hc.vh.toFixed(2)) + ' (calculado)' : 'sem base: informe')}" title="${X.esc(hc ? hc.tip : 'Sem base salarial cadastrada')}"><small class="muted" id="esVhDica">Deixe vazio para calcular pela base salarial.</small></label>
         <label class="rz-f">Adicional<select data-es="adicional"><option value="2x" ${e.adicional !== '1.5x' ? 'selected' : ''}>2x (100%)</option><option value="1.5x" ${e.adicional === '1.5x' ? 'selected' : ''}>1,5x (50%)</option></select></label>
       </div>
-      <div class="rz-ajuda"><b>Como preencher</b>
+      <details class="rz-ajuda"><summary>Como preencher</summary>
         <dl>
           <dt>Matrícula</dt><dd>com as letras, como <code>DF1234567</code> (maiúscula ou minúscula, tanto faz).</dd>
           <dt>Datas da escala</dt><dd>sempre com dia, mês <u>e ano</u>:
@@ -470,7 +470,7 @@
           <dt>Valor da hora</dt><dd>com vírgula nos centavos, como <code>212,49</code>. É o valor final da hora extra, <u>já com o adicional</u>. Deixe vazio para o sistema calcular pela base salarial.</dd>
           <dt>Nome, área, unidade e seção</dt><dd>texto livre. O nome pode ficar vazio se a pessoa já estiver na base.</dd>
         </dl>
-        <p>Se a portaria for importada depois, as datas e a compensação dela passam a valer no lugar das digitadas aqui.</p></div>
+        <p>Se a portaria for importada depois, as datas e a compensação dela passam a valer no lugar das digitadas aqui.</p></details>
       <div class="rz-bt"><button class="btn primary" data-act="esSalvar">Salvar</button><button class="btn" data-act="esCancelar">Cancelar</button></div></div>`;
   }
   function lerFormEsc() {

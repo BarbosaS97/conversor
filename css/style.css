@@ -786,3 +786,89 @@ td.acima{color:#b42318;font-weight:700;background:#fff3f1}
   #vEscala td.es-acoes{width:auto}
 }
 .cp-cont .btn.sm{margin-left:8px;vertical-align:middle;font-weight:600}
+
+/* ===================== Revisão de responsividade e acabamento ===================== */
+/* login: o exemplo do campo não pode parecer já digitado */
+.gate input::placeholder{color:#a3aec4;font-weight:400}
+
+/* faixa da sessão: o aviso dos 30 min vai para a linha de baixo no celular */
+@media(max-width:600px){.sessao-tempo{flex:1 1 100%;order:3;margin-top:-6px}}
+
+/* menu das telas (tablet/celular): quebra em linhas em vez de rolar escondido para o lado */
+@media(max-width:999px){
+  #srvConteudo>.vistas{flex-wrap:wrap;overflow:visible}
+  #srvConteudo>.vistas button{flex:1 1 auto;justify-content:center}
+}
+@media(max-width:720px){
+  #srvConteudo>.vistas{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-bottom:4px}
+  #srvConteudo>.vistas button{padding:9px 10px;font-size:13.5px}
+  #srvConteudo>.vistas button:last-child:nth-child(odd){grid-column:1/-1}
+}
+
+/* tabelas viradas cartão: a caixinha do canto não cobre o primeiro dado */
+@media(max-width:720px){table.stack>tbody>tr>td.chk+td{padding-right:34px}}
+
+/* Fichas e TXT: os 4 filtros dividem a linha por igual */
+#vFichas>.seg+.filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.35fr) auto;align-items:end;gap:14px}
+#vFichas>.seg+.filters .field{min-width:0}
+#vFichas>.seg+.filters .field select{width:100%}
+#vFichas>.seg+.filters .spacer{display:none}
+@media(max-width:1100px){#vFichas>.seg+.filters{grid-template-columns:repeat(2,minmax(0,1fr))}#vFichas>.seg+.filters>.btn{grid-column:1/-1;justify-content:center}}
+@media(max-width:560px){#vFichas>.seg+.filters{grid-template-columns:1fr}}
+#cfQuem button.on b{background:var(--pri);color:#fff}
+@media(max-width:1100px) and (min-width:721px){
+  #vFichas .acoes .btn.view span{display:none}
+  #vFichas .acoes .btn.view{padding:0;width:34px;height:34px;justify-content:center}
+  #vFichas table.stack th,#vFichas table.stack td{padding-left:8px;padding-right:8px}
+}
+
+/* Conferência: requisitos, botões e números */
+.conf-req li{flex-wrap:wrap}
+.conf-req li>div{flex:1 1 150px}
+.conf-cards .stat.erro{margin:0;min-height:0}
+.conf-cards .stat span{line-height:1.35}
+.conf-status:empty{display:none}
+.cf-acoes{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;margin-left:auto}
+#vConf>.filters{align-items:flex-end}
+@media(max-width:720px){.cf-acoes{width:100%;margin-left:0}}
+
+/* Conferência: tabela cabe sem rolar para o lado (matrícula vai sob o nome) */
+#vConf table.cf th,#vConf table.cf td{padding-left:9px;padding-right:9px}
+#vConf table.cf thead th{white-space:normal;line-height:1.25;vertical-align:bottom}
+#vConf table.cf td.nome{min-width:170px}
+#vConf .cf-nome{display:block;font-weight:600;line-height:1.3}
+#vConf .cf-mat{display:block;color:var(--muted);font-size:12px;font-weight:500;margin-top:2px;font-variant-numeric:tabular-nums}
+#vConf table.cf td .badge{white-space:nowrap}
+@media(max-width:1100px) and (min-width:721px){
+  #vConf table.cf{font-size:13px}
+  #vConf table.cf th,#vConf table.cf td{padding-left:6px;padding-right:6px}
+  #vConf table.cf td.nome{min-width:130px}
+  #vConf table.cf td .badge{white-space:normal;text-align:center}
+}
+@media(max-width:720px){
+  #vConf table.cf td.nome{flex-wrap:wrap;padding-right:40px}
+  #vConf table.cf td.nome>*{flex-basis:100%}
+}
+
+/* Escala (formulário): campos alinhados e ajuda recolhível */
+.rz-grid{align-items:start}
+.rz-f small{font-weight:400;font-size:11.5px;line-height:1.35}
+details.rz-ajuda>summary{cursor:pointer;font-weight:700;color:#1d2c4d;font-size:13px;list-style:none;display:flex;align-items:center;gap:8px}
+details.rz-ajuda>summary::-webkit-details-marker{display:none}
+details.rz-ajuda>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--pri);border-bottom:2px solid var(--pri);transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
+details.rz-ajuda[open]>summary::before{transform:rotate(45deg)}
+details.rz-ajuda[open]>summary{margin-bottom:8px}
+details.rz-ajuda:not([open]){padding-top:10px;padding-bottom:10px}
+@media(max-width:600px){
+  .rz-grid{grid-template-columns:1fr 1fr}
+  .rz-grid>*:not(.rz-num){grid-column:1/-1}
+  .rz-grid>.rz-num{align-self:end}
+  .rz-grid>.rz-num input{width:100%}
+}
+
+/* Parâmetros: cada quadro com a altura do próprio conteúdo */
+.rz-wrap{align-items:start}
+/* topo: o nome do sistema não quebra em duas linhas; em telas médias fica só o ícone */
+.topbar .brand span{white-space:nowrap}
+@media(max-width:1180px){.topbar .brand span{font-size:16.5px}}
+@media(max-width:1060px){.topbar .brand span{display:none}.topbar .brand{padding-right:14px}}

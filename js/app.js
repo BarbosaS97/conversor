@@ -602,7 +602,7 @@
       <td class="nome"><a href="#" data-view="${s.id}">${esc(s.nome)}</a></td>
       <td data-l="Unidade">${esc(s.unidade)}</td><td class="ctr" data-l="Fichas">${s.folhas.length}</td><td class="ctr" data-l="Horas">${hm(s.total)}</td>
       <td class="ctr small" data-l="Enviado em">${br(diaEnvio({ criado_em: s.envio }))}</td>
-      <td class="ctr act"><div class="acoes"><button class="btn sm view" data-view="${s.id}"><svg class="ico"><use href="#i-eye"/></svg>Exibir servidor</button>
+      <td class="ctr act"><div class="acoes"><button class="btn sm view" data-view="${s.id}"><svg class="ico"><use href="#i-eye"/></svg><span>Exibir servidor</span></button>
         <button class="btn sm danger icon-only" data-excl="${s.id}" title="Excluir ${s.folhas.length} ficha(s) deste servidor${aba === 'todas' && !$('#fMes').value && !$('#fEnvio').value ? '' : ' (conforme o filtro atual)'}"><svg class="ico"><use href="#i-trash"/></svg></button></div></td></tr>`).join('')
       || `<tr><td colspan="8" class="vazio">${aba === 'novas' ? 'Nenhuma ficha nova. Tudo já foi exportado.' : 'Nenhuma ficha para este filtro.'}</td></tr>`;
 

@@ -155,7 +155,7 @@
       const base = plan.baseDe(m);
       const vhFixo = p && p.valorHora > 0 ? p.valorHora : 0;   // valor da hora informado à mão na Escala: dispensa a base salarial
       if (base == null && !vhFixo) { r.erros.push('Matrícula não encontrada na Base_Dados (sem base salarial).'); r.valor = 0; r.ir = 0; continue; }
-      if (!base && !vhFixo) r.erros.push('Base de cálculo zerada (nenhuma das 76 rubricas).');
+      if (!base && !vhFixo) r.erros.push(`Base de cálculo zerada (nenhuma das ${plan.rubricas.length} rubricas tem valor).`);
       if (vhFixo) r.avisos.push(`Valor da hora informado manualmente na Escala: ${brl(vhFixo)} (a base salarial não foi usada).`);
       const mult = /1[,.]5/.test(String(p?.adicional || '')) ? plan.params.mult15 : plan.params.mult2;
       const vh = vhFixo ? arred(vhFixo, 4) : arred(base / plan.params.divisor * mult, 4);
